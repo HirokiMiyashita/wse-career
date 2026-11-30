@@ -68,6 +68,7 @@ export default async function ProjectLayout({ children, params }: { children: Re
           { href: base, label: "概要", exact: true },
           { href: `${base}/schedule`, label: "スケジュール" },
           { href: `${base}/tasks`, label: "タスク", badge: late || undefined },
+          ...(p.types.some((t) => /アルバム|EP|シングル/.test(t)) ? [{ href: `${base}/songs`, label: "楽曲" }] : []),
           { href: `${base}/budget`, label: "予算" },
           { href: `${base}/changes`, label: "変更", badge: pendingChanges || undefined },
           { href: `${base}/review`, label: "振り返り" },

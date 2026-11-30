@@ -4,8 +4,9 @@ import { fmt, isLate, pillarProgress, today } from "@/lib/domain/calc";
 import { PEOPLE, WORKSTREAMS } from "@/lib/domain/constants";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { buildOptions, optionSummary, projectShape, type OptionKey, type TemplateBody } from "@/lib/domain/plan-generator";
-import { getArtist, getProject, getTemplate, listApprovals, listArtists, listProjects } from "@/server/repo";
+import { getBenchmarks, getArtist, getProject, getTemplate, listApprovals, listArtists, listProjects } from "@/server/repo";
 import type { Approval } from "@/lib/domain/types";
+import type { Benchmarks } from "@/lib/domain/constants";
 import { authedProcedure } from "../base";
 
 /**
@@ -26,7 +27,7 @@ const IDEAS: Record<string, { title: string; pillars: PillarKey[]; reason: strin
   ],
 };
 
-function planOptions(p: Project, artist: Artist, now: string, tpl: TemplateBody): AiBlock[] {
+function planOptions(p: Project, artist: Artist, now: string, tpl: TemplateBody, bm: Benchmarks): AiBlock[] {
   const step = artist.plan.steps[p.step] ?? artist.plan.steps[0];
   const fanKpi = artist.plan.pillars.find((x) => x.id === "fan")?.kpis[0];
   const { listenersGoal } = projectShape(p);
@@ -39,7 +40,7 @@ function planOptions(p: Project, artist: Artist, now: string, tpl: TemplateBody)
     {
       type: "options",
       projectId: p.id,
-      options: buildOptions(p, artist, now).map((o) => {
+      options: buildOptions(p, artist, now, bm).map((o) => {
         const s = optionSummary(o, p, now, tpl);
         return {
           key: o.key,
@@ -69,16 +70,17 @@ interface Ctx {
   artists: Artist[];
   approvals: Approval[];
   tpl: TemplateBody;
+  bm: Benchmarks;
 }
 
-function answer(q: string, { artist, project, projects, artists, approvals, tpl }: Ctx): AiBlock[] {
+function answer(q: string, { artist, project, projects, artists, approvals, tpl, bm }: Ctx): AiBlock[] {
   const now = today();
   if (/進め方の案/.test(q)) {
     const target = project ?? (artist ? (projects.find((p) => p.artistId === artist.id && !p.tasks.length && p.phase < 2) ?? null) : null);
     const targetArtist = target ? (artists.find((a) => a.id === target.artistId) ?? null) : null;
     if (target && targetArtist) {
       if (target.phase >= 2) return [{ type: "text", text: "この企画はすでに共同承認に進んでいます。計画の変更は「変更を記録」から行ってください。" }];
-      return planOptions(target, targetArtist, now, tpl);
+      return planOptions(target, targetArtist, now, tpl, bm);
     }
     return [{ type: "text", text: "進め方の案を出す企画を開いてから、もう一度お試しください。" }];
   }
@@ -164,11 +166,11 @@ export const aiRouter = {
     .input(z.object({ question: z.string().min(1), artistId: z.string().optional(), projectId: z.string().optional() }))
     .handler(async ({ input, context }) => {
       const sb = context.supabase;
-      const [artists, projects, approvals, tpl] = await Promise.all([listArtists(sb), listProjects(sb), listApprovals(sb), getTemplate(sb)]);
+      const [artists, projects, approvals, tpl, bm] = await Promise.all([listArtists(sb), listProjects(sb), listApprovals(sb), getTemplate(sb), getBenchmarks(sb)]);
       const project = input.projectId ? (projects.find((p) => p.id === input.projectId) ?? null) : null;
       const artistId = project?.artistId ?? input.artistId;
       const artist = artistId ? (artists.find((a) => a.id === artistId) ?? null) : null;
-      return { blocks: answer(input.question, { artist, project, projects, artists, approvals, tpl }) };
+      return { blocks: answer(input.question, { artist, project, projects, artists, approvals, tpl, bm }) };
     }),
 
   /** 採用前のプレビュー（日程・担当・予算・注意点） */
@@ -178,7 +180,8 @@ export const aiRouter = {
       const now = today();
       const p = await getProject(context.supabase, input.projectId);
       const artist = await getArtist(context.supabase, p.artistId);
-      const o = buildOptions(p, artist, now).find((x) => x.key === (input.option as OptionKey))!;
+      const bm = await getBenchmarks(context.supabase);
+      const o = buildOptions(p, artist, now, bm).find((x) => x.key === (input.option as OptionKey))!;
       const tpl = await getTemplate(context.supabase);
       const s = optionSummary(o, p, now, tpl);
       const kinds: Record<string, string> = { ws: "WS", artist: "本人", ext: "外部", joint: "共同", tbd: "未指定" };
@@ -190,7 +193,7 @@ export const aiRouter = {
       const warnings = ["担当（ステータスを管理する従業員）は、反映後にタスク画面で割り当ててください"];
       if (s.plan.tasks.some((t) => t.scope === "個別協議")) warnings.push("ライブ物販はWSの標準業務外のため「個別協議」にしました");
       if (s.plan.tasks.some((t) => t.exec === "dist")) warnings.push("外部流通の提携先が未確定のため、配信登録の実行は「提携先 未確定」です");
-      if (s.weeks && s.weeks < 8) warnings.push(`告知期間が${s.weeks}週と、目安（8〜10週）より短めです`);
+      if (s.weeks && s.weeks < bm.announceWeeksMin) warnings.push(`告知期間が${s.weeks}週と、社内の目安（${bm.announceWeeksMin}〜${bm.announceWeeksMax}週）より短めです`);
       return {
         blocks: [
           { type: "text", text: `案${o.key}を、テンプレート「${tpl.name}」で日程・担当・予算・タスクに展開しました（下書き）。` },

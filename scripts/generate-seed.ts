@@ -22,7 +22,11 @@ for (const a of d.approvals)
     `insert into public.approvals (id, kind, project_id, artist_id, ref, title, reason, due, ws, artist) values (${q(a.id)}, ${q(a.kind)}, ${q(a.projectId)}, ${q(a.artistId)}, ${q(a.ref)}, ${q(a.title)}, ${q(a.reason)}, ${q(a.due)}, ${a.ws}, ${a.artist});`,
   );
 for (const [artistId, songs] of Object.entries(d.songs))
-  songs.forEach((s, i) => out.push(`insert into public.songs (artist_id, no, title, beat, stage, rights, memo, sort) values (${q(artistId)}, ${q(s.no)}, ${q(s.title)}, ${q(s.beat)}, ${s.stage}, ${j(s.rights)}, ${q(s.memo)}, ${i});`));
+  songs.forEach((s, i) => {
+    // サンプルの楽曲は、そのアーティストの作品の企画（P1 など）の収録候補にする
+    const project = d.projects.find((p) => p.artistId === artistId && p.types.some((t) => /アルバム|EP/.test(t)));
+    out.push(`insert into public.songs (artist_id, project_id, no, title, beat, stage, rights, memo, sort) values (${q(artistId)}, ${q(project?.id ?? null)}, ${q(s.no)}, ${q(s.title)}, ${q(s.beat)}, ${s.stage}, ${j(s.rights)}, ${q(s.memo)}, ${i});`);
+  });
 for (const x of d.deals)
   out.push(`insert into public.deals (id, artist_id, title, stage, date, fee, next, sensitive) values (${q(x.id)}, ${q(x.artistId)}, ${q(x.title)}, ${x.stage}, ${q(x.date)}, ${q(x.fee)}, ${q(x.next)}, ${!!x.sensitive});`);
 d.knowledge.forEach((k, i) =>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
 import { addDays, today, ymd } from "@/lib/domain/calc";
@@ -23,13 +24,15 @@ export function ReviewButton({ artist, agenda, size = "default" }: { artist: Art
   const [nextActions, setNextActions] = useState("");
   const [nextReview, setNextReview] = useState(addDays(today(), 90));
   const { run, pending } = useAction();
+  const router = useRouter();
 
-  async function save() {
+  async function save(thenRevise = false) {
     const r = await run(
       () => client.artists.addReview({ artistId: artist.id, summary, decisions: lines(decisions), nextActions: lines(nextActions), nextReview }),
       "レビューを記録しました",
     );
     if (r) {
+      if (thenRevise) router.push(`/dashboard/artists/${artist.id}/edit`);
       setOpen(false);
       setSummary("");
       setDecisions("");
@@ -52,7 +55,10 @@ export function ReviewButton({ artist, agenda, size = "default" }: { artist: Art
             <Button variant="outline" onClick={() => setOpen(false)}>
               キャンセル
             </Button>
-            <Button onClick={save} disabled={pending}>
+            <Button variant="outline" onClick={() => save(true)} disabled={pending} title="決めたことをキャリアプラン（目指す姿・柱・ステップ）に反映する">
+              記録してプランを見直す
+            </Button>
+            <Button onClick={() => save()} disabled={pending}>
               記録する
             </Button>
           </>

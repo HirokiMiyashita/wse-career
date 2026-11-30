@@ -84,12 +84,21 @@ export const SONG_STAGES = ["候補", "ビート条件", "録音", "MIX", "MASTE
 export const RIGHTS_LABELS = ["独占利用", "著作権", "原盤", "印税分配"];
 export const DEAL_STAGES = ["問い合わせ", "一次評価", "交渉", "受諾判断", "実施", "事後確認"];
 
-export const BENCHMARKS: { label: string; value: string; source: string }[] = [
-  { label: "ライブ転換率（動員÷月間リスナー）", value: "0.8〜1.5%", source: "2件" },
-  { label: "物販購買率", value: "30〜38%", source: "2件" },
-  { label: "告知開始 → 本番", value: "8〜10週", source: "SHUN 連続配信の振り返り" },
-  { label: "共通撮影の費用効果", value: "個別手配比 約−20%", source: "SHUN 連続配信の振り返り" },
-];
+/** 社内の目安（管理者がナレッジ画面で更新する。計画チェック・AIの案・プランづくりで使う） */
+export interface Benchmarks {
+  /** 告知開始から本番までの目安（週） */
+  announceWeeksMin: number;
+  announceWeeksMax: number;
+  /** ライブ転換率（動員÷月間リスナー、%）の社内実績の幅 */
+  convMin: number;
+  convMax: number;
+  /** 物販購買率（%）の社内実績の幅 */
+  merchRateMin: number;
+  merchRateMax: number;
+  /** 目安の根拠（どの振り返りから決めたか） */
+  note: string;
+}
+export const DEFAULT_BENCHMARKS: Benchmarks = { announceWeeksMin: 8, announceWeeksMax: 10, convMin: 0.8, convMax: 1.5, merchRateMin: 30, merchRateMax: 38, note: "SHUN 連続配信・NOA 1st EP の振り返りから" };
 
 /** よくある変更（業務フロー06）。keywords はタスク名との照合に使う */
 export const CHANGE_TEMPLATES: { key: string; type: string; areas: string[]; cost: number; days: number; keywords: string[] }[] = [

@@ -1,5 +1,6 @@
 import { addDays, diffDays, parseDate, toISO } from "@/lib/domain/calc";
 import type { Artist, BudgetLine, Milestone, Project, Task } from "@/lib/domain/types";
+import { DEFAULT_BENCHMARKS, type Benchmarks } from "@/lib/domain/constants";
 import { STANDARD_TEMPLATE, type Anchor, type Condition, type MilestoneRef, type PlanTemplate, type TemplateBudget, type TemplateTask } from "@/lib/domain/template";
 
 /**
@@ -61,7 +62,7 @@ export function planStart(now: string) {
   return nextMonday(now);
 }
 
-export function buildOptions(p: Project, artist: Artist, now: string): PlanOption[] {
+export function buildOptions(p: Project, artist: Artist, now: string, bm: Benchmarks = DEFAULT_BENCHMARKS): PlanOption[] {
   const { releaseName, liveName, listenersGoal, liveGoal } = projectShape(p);
   const start = planStart(now);
   const listenersNow = listenersGoal?.now ?? artist.plan.pillars.find((x) => x.id === "fan")?.kpis[0]?.now ?? 0;
@@ -76,12 +77,12 @@ export function buildOptions(p: Project, artist: Artist, now: string): PlanOptio
     const notes: string[] = [];
     if (o.announce && o.show) {
       const weeks = Math.round(diffDays(o.announce, o.show) / 7);
-      if (weeks < 8) notes.push(`告知から本番まで${weeks}週。過去の振り返り（8〜10週）より短い。`);
-      else notes.push(`告知から本番まで${weeks}週で、過去の振り返り（8〜10週）の範囲内。`);
+      if (weeks < bm.announceWeeksMin) notes.push(`告知から本番まで${weeks}週。社内の目安（${bm.announceWeeksMin}〜${bm.announceWeeksMax}週）より短い。`);
+      else notes.push(`告知から本番まで${weeks}週で、社内の目安（${bm.announceWeeksMin}〜${bm.announceWeeksMax}週）の範囲内。`);
     }
     if (o.show && o.listenersTarget) {
       const req = (o.capacity / o.listenersTarget) * 100;
-      notes.push(`満員に必要な転換率${req.toFixed(2)}%（本人実績の目安 ${record}%）${req > record * 1.25 ? "で、実績を大きく上回る。" : "で、実績の範囲に近い。"}`);
+      notes.push(`満員に必要な転換率${req.toFixed(2)}%（本人実績 ${record}%・社内実績 ${bm.convMin}〜${bm.convMax}%）${req > Math.max(record * 1.25, bm.convMax) ? "で、実績を大きく上回る。" : "で、実績の範囲に近い。"}`);
     }
     if (o.mvCount > 1) notes.push("MV2本で費用が増える。");
     return notes.join("");

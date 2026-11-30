@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { api } from "@/lib/orpc/server";
 import { budgetSum, calcModel, diffDays, fmt, isLate, md, nextMilestone, planChecks, today, yen } from "@/lib/domain/calc";
-import { WORKSTREAMS } from "@/lib/domain/constants";
+import { LEVERS, WORKSTREAMS } from "@/lib/domain/constants";
+import type { Lever, Task } from "@/lib/domain/types";
 import { getProjectOr404 } from "@/server/queries";
 import { Bar, Panel, Pill } from "@/components/app/ui";
 import { NoPlan } from "@/components/project/no-plan";
+import { GoalsButton } from "@/components/project/goals-dialog";
 import { cn } from "@/lib/utils";
 
 /** いま → この企画の目標 → キャリアのゴール を1本の線で表す */
@@ -31,19 +33,42 @@ function GoalTrack({ now, target, career, unit }: { now: number; target: number;
   );
 }
 
+/** この目標のための施策とタスク（何をして目標に近づくか） */
+function GoalLevers({ tasks, now, projectId }: { tasks: Task[]; now: string; projectId: string }) {
+  if (!tasks.length) return <div className="mt-1 text-[11.5px] text-muted-foreground">この目標に結びついたタスクはまだありません</div>;
+  const groups = [...new Set(tasks.map((t) => t.lever ?? "other"))].map((lv) => {
+    const ts = tasks.filter((t) => (t.lever ?? "other") === lv);
+    return { lv, name: lv === "other" ? "そのほか" : LEVERS[lv as Lever], ts, done: ts.filter((t) => t.status === "完了").length, late: ts.filter((t) => isLate(t, now)).length };
+  });
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11.5px]">
+      <span className="text-muted-foreground">この目標のための施策：</span>
+      {groups.map((g) => (
+        <Link key={g.lv} href={`/dashboard/projects/${projectId}/tasks?task=${g.ts.find((t) => t.status !== "完了")?.id ?? g.ts[0].id}`} className={cn("rounded-md border px-1.5 py-0.5 hover:border-primary", g.late ? "border-red-200 text-red-700" : "text-slate-600")} title={g.ts.map((t) => `${t.title}（${t.status}）`).join("\n")}>
+          {g.name} {g.done}/{g.ts.length}
+          {g.late ? `・遅れ${g.late}` : ""}
+        </Link>
+      ))}
+    </div>
+  );
+}
+
 export default async function ProjectOverviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [{ project: p, artist }, approvals] = await Promise.all([getProjectOr404(id), api.approvals.list()]);
+  const [{ project: p, artist }, approvals, bm, songs] = await Promise.all([getProjectOr404(id), api.approvals.list(), api.library.benchmarks(), api.library.songs({ projectId: id })]);
   const now = today();
-  const c = calcModel(p);
+  const c = calcModel(p, bm);
   const n = nextMilestone(p, now);
   const apv = approvals.filter((a) => a.projectId === p.id && !(a.ws && a.artist));
-  const checks = planChecks(p, now);
+  const checks = planChecks(p, now, bm);
+  // 収録候補の楽曲：権利の確認が残っている曲（楽曲タブ）
+  const unchecked = songs.filter((s) => s.rights.includes("ng"));
+  if (songs.length) checks.push(unchecked.length ? { level: "wa", text: `権利の確認が残っている収録候補が${unchecked.length}曲（${unchecked.slice(0, 3).map((s) => s.title).join("、")}${unchecked.length > 3 ? " ほか" : ""}）` } : { level: "ok", text: `収録候補${songs.length}曲の権利はすべて確認済み` });
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <div className="grid content-start gap-4">
-        <Panel title="この企画の目標" hint="キャリアのゴールに対して、どこまで進めるか">
+        <Panel title="この企画の目標" hint="キャリアのゴールに対して、どこまで進めるか" action={<GoalsButton project={p} pillars={artist.plan.pillars.map((x) => ({ id: x.id, name: x.name }))} />}>
           <div className="px-5 pb-4">
             {p.goals.map((g) => {
               const pillar = g.pillar ? artist.plan.pillars.find((x) => x.id === g.pillar) : null;
@@ -59,13 +84,14 @@ export default async function ProjectOverviewPage({ params }: { params: Promise<
                   {g.unit === "円以上" ? (
                     <>
                       <div className="mt-1.5 text-[13px]">
-                        目標：ワンマン単体で赤字にしない（見込 <b className={c.liveNet < 0 ? "text-red-600" : "text-emerald-600"}>{yen(c.liveNet)}</b>）
+                        目標：ライブ単体で赤字にしない（見込 <b className={c.liveNet < 0 ? "text-red-600" : "text-emerald-600"}>{yen(c.liveNet)}</b>）
                       </div>
                       <div className="text-[11.5px] text-muted-foreground">お金は目的ではなく、活動を続けられるかの確認として見ます</div>
                     </>
                   ) : (
                     <GoalTrack now={g.now ?? 0} target={g.target} career={ck ? ck.target : null} unit={g.unit} />
                   )}
+                  <GoalLevers tasks={p.tasks.filter((t) => t.goals.includes(g.id))} now={now} projectId={p.id} />
                 </div>
               );
             })}
@@ -141,16 +167,34 @@ export default async function ProjectOverviewPage({ params }: { params: Promise<
           <section className="rounded-xl border bg-card p-5 shadow-xs">
             <b>続けられるか（お金）</b>
             <div className="mb-2 mt-0.5 text-[11.5px] text-muted-foreground">活動を続けるための確認。目標そのものではありません</div>
-            {[
-              ["承認済み予算", yen(c.total), ""],
-              ["発注済み・見込", yen(budgetSum(p, "committed")), ""],
-              ["ワンマン単体の見込", yen(c.liveNet), c.liveNet < 0 ? "text-red-600 font-bold" : "text-emerald-600 font-bold"],
-            ].map(([k, v, cls]) => (
-              <div key={k} className="flex justify-between border-b border-slate-100 py-1.5 text-[13px] last:border-b-0">
+            {(
+              [
+                [p.phase >= 3 ? "承認済み予算" : "予算（案）", yen(c.total), ""],
+                ["発注済み・見込", yen(budgetSum(p, "committed")), ""],
+                ["支払済み", yen(budgetSum(p, "paid")), ""],
+              ] as const
+            ).map(([k, v, cls]) => (
+              <div key={k} className="flex justify-between border-b border-slate-100 py-1.5 text-[13px]">
                 <span>{k}</span>
                 <span className={cls}>{v}</span>
               </div>
             ))}
+            {p.model.capacity > 0 && (
+              <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[12px] leading-relaxed text-slate-600">
+                <div className="mb-1 font-semibold text-slate-700">ライブ単体の見込み（前提から計算）</div>
+                <div>
+                  想定動員：月間リスナー {fmt(p.model.listeners)}人 × 転換率 {p.model.conv}% ＝ <b>{fmt(c.attendance)}人</b>（キャパ {fmt(p.model.capacity)}人）
+                </div>
+                <div>
+                  チケット {yen(c.ticket)}（{fmt(c.attendance)}人 × {yen(p.model.price)}）＋ 物販 {yen(c.merch)}（購買率 {p.model.merchRate}% × {yen(p.model.merchSpend)}）
+                </div>
+                <div>− ライブ・グッズの費用 {yen(c.liveCost)}</div>
+                <div className="mt-1 flex justify-between border-t border-slate-200 pt-1 text-[13px]">
+                  <span>見込み</span>
+                  <b className={c.liveNet < 0 ? "text-red-600" : "text-emerald-600"}>{yen(c.liveNet)}</b>
+                </div>
+              </div>
+            )}
           </section>
         )}
         <div className="text-xs text-muted-foreground">作成元：{p.planSource ?? "—"}</div>

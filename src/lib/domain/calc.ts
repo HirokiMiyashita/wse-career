@@ -1,3 +1,4 @@
+import { DEFAULT_BENCHMARKS, type Benchmarks } from "./constants";
 import type { Change, Kpi, Pillar, Project, Task } from "./types";
 
 /* ---------- 日付（"YYYY-MM-DD" 文字列で扱う） ---------- */
@@ -72,10 +73,12 @@ export const formatKpi = (v: number, unit: string) => (unit === "万円" ? `${v 
 /* ---------- 計画の妥当性（聴く人 → ライブに来る人 → 売上・費用） ---------- */
 export type FeasibilityLevel = "ok" | "mid" | "ng";
 export const FEASIBILITY_LABEL: Record<FeasibilityLevel, string> = { ok: "余裕あり", mid: "実績範囲内", ng: "要見直し" };
-export function feasibility(requiredPct: number): FeasibilityLevel {
-  return requiredPct <= 1.0 ? "ok" : requiredPct <= 1.5 ? "mid" : "ng";
+/** 満員に必要な転換率が、社内実績の幅のどこにあるか */
+export function feasibility(requiredPct: number, bm: Benchmarks = DEFAULT_BENCHMARKS): FeasibilityLevel {
+  const mid = (bm.convMin + bm.convMax) / 2;
+  return requiredPct <= mid ? "ok" : requiredPct <= bm.convMax ? "mid" : "ng";
 }
-export function calcModel(p: Project) {
+export function calcModel(p: Project, bm: Benchmarks = DEFAULT_BENCHMARKS) {
   const m = p.model;
   const total = budgetSum(p, "plan");
   const liveCost = p.budget
@@ -93,14 +96,16 @@ export function calcModel(p: Project) {
     attendance,
     required,
     revenue,
+    ticket,
+    merch,
     net: revenue - total,
     liveNet: ticket + merch - liveCost,
-    level: feasibility(required),
+    level: feasibility(required, bm),
   };
 }
 
 /** 計画チェック（概要タブ） */
-export function planChecks(p: Project, now: string): { level: "ok" | "wa" | "ng"; text: string }[] {
+export function planChecks(p: Project, now: string, bm: Benchmarks = DEFAULT_BENCHMARKS): { level: "ok" | "wa" | "ng"; text: string }[] {
   const out: { level: "ok" | "wa" | "ng"; text: string }[] = [];
   if (p.tasks.length) {
     const late = p.tasks.filter((t) => isLate(t, now));
@@ -119,14 +124,14 @@ export function planChecks(p: Project, now: string): { level: "ok" | "wa" | "ng"
     const show = p.milestones.find((m) => /ワンマン$|パーティー/.test(m.label));
     if (announce && show) {
       const weeks = Math.round(diffDays(announce.date, show.date) / 7);
-      out.push({ level: weeks >= 8 ? "ok" : "wa", text: `告知から本番まで${weeks}週間（過去の振り返りでは8〜10週が目安）` });
+      out.push({ level: weeks >= bm.announceWeeksMin ? "ok" : "wa", text: `告知から本番まで${weeks}週間（社内の目安は${bm.announceWeeksMin}〜${bm.announceWeeksMax}週）` });
     }
   }
   if (p.model.capacity) {
-    const c = calcModel(p);
+    const c = calcModel(p, bm);
     out.push({
       level: c.level === "ng" ? "ng" : "ok",
-      text: `満員に必要なライブ転換率 ${c.required.toFixed(2)}%（社内実績 0.8〜1.5%：${FEASIBILITY_LABEL[c.level]}）`,
+      text: `満員に必要なライブ転換率 ${c.required.toFixed(2)}%（社内実績 ${bm.convMin}〜${bm.convMax}%：${FEASIBILITY_LABEL[c.level]}）`,
     });
   }
   return out;

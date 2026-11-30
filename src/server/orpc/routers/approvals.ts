@@ -3,7 +3,8 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, today } from "@/lib/domain/calc";
 import { applyPatch } from "@/lib/domain/schedule";
-import { getApproval, listApprovals, mutateArtist, mutateProject, updateApproval } from "@/server/repo";
+import { addChangeCostToBudget } from "./projects";
+import { getDeal, saveDeal, getApproval, listApprovals, mutateArtist, mutateProject, updateApproval } from "@/server/repo";
 import { authedProcedure } from "../base";
 
 export const approvalsRouter = {
@@ -40,16 +41,22 @@ export const approvalsRouter = {
         await mutateArtist(writer, a.artistId, (artist) => {
           const pl = artist.plan;
           pl.status = "確定";
+          const revision = pl.reviews.some((r) => r.kind === "キャリアプラン策定");
           pl.reviews.unshift({
             date: today(),
-            kind: "キャリアプラン策定",
+            kind: revision ? "プランの見直しの合意" : "キャリアプラン策定",
             participants: `${artist.name}・WS`,
-            summary: "目指す姿・柱・ステップを本人と確認し、合意した。",
+            summary: revision ? "見直した目指す姿・柱・ステップを本人と確認し、合意した。" : "目指す姿・柱・ステップを本人と確認し、合意した。",
             decisions: [`${pl.horizon}に目指す姿：${pl.vision}`, `最初のステップ（${pl.steps[0].label}）：${pl.steps[0].text}`],
-            nextActions: ["最初の企画の計画を作る"],
+            nextActions: [revision ? "見直したステップに合わせて企画を確認する" : "最初の企画の計画を作る"],
           });
           pl.nextReview = addDays(today(), 90);
         });
+      }
+      if (a.kind === "deal") {
+        // 案件の受諾がそろったら「実施」へ
+        const d = await getDeal(writer, a.ref);
+        if (d.stage <= 3) await saveDeal(writer, { ...d, stage: 4 });
       }
       if (a.projectId) {
         await mutateProject(writer, a.projectId, (p) => {
@@ -64,6 +71,12 @@ export const approvalsRouter = {
           const change = p.changes.find((c) => c.id === a.ref);
           if (change) {
             change.status = "承認済み";
+            // 費用がかかる変更は予算に足す。目標・前提の変更は反映する
+            addChangeCostToBudget(p, change);
+            if (change.goalsPatch) {
+              p.goals = change.goalsPatch.goals;
+              p.model = change.goalsPatch.model;
+            }
             // 日程の変更：承認がそろった時点で反映する
             if (change.patch) {
               const after = applyPatch(p, change.patch);

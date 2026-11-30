@@ -147,6 +147,8 @@ export interface Change {
   memo: string;
   /** 日程の変更内容。重要な変更は承認がそろった時点でこの内容を反映する */
   patch?: SchedulePatch;
+  /** 目標・収支の前提の変更内容（承認がそろった時点で反映） */
+  goalsPatch?: { goals: Goal[]; model: PlanModel };
 }
 export interface SchedulePatch {
   tasks: { id: string; start: string; due: string }[];
@@ -213,6 +215,9 @@ export interface Approval {
 }
 export type RightsState = "ok" | "ng" | "na";
 export interface Song {
+  id?: string;
+  /** どの企画の収録候補か */
+  projectId?: string | null;
   no: string;
   title: string;
   beat: string;

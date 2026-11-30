@@ -6,7 +6,7 @@ import { client } from "@/lib/orpc/client";
 import { isLate, md, taskInfo } from "@/lib/domain/calc";
 import { BOARD_COLUMNS, PEOPLE, TASK_STATUSES, WORKSTREAMS, WS_NAME, isExternalExec, personName } from "@/lib/domain/constants";
 import type { Project, Task, TaskStatus } from "@/lib/domain/types";
-import { Sheet } from "@/components/app/overlay";
+import { Modal, Sheet } from "@/components/app/overlay";
 import { Note, Pill, Tag, TaskStatusPill, statusTone } from "@/components/app/ui";
 import { useAction } from "@/components/app/use-action";
 import { cn } from "@/lib/utils";
@@ -63,7 +63,10 @@ export function TaskBoard({ project, artistName, assignees, now, initialTask }: 
             </button>
           ))}
         </div>
-        <span className="text-[12.5px] text-muted-foreground">{view === "board" ? "カードをドラッグして状態を変えられます" : "クリックで詳細と編集"}</span>
+        <span className="flex items-center gap-3">
+          <span className="text-[12.5px] text-muted-foreground">{view === "board" ? "カードをドラッグして状態を変えられます" : "クリックで詳細と編集"}</span>
+          <AddTaskButton project={project} artistName={artistName} />
+        </span>
       </div>
 
       {view === "board" ? (
@@ -190,7 +193,7 @@ const FIELDS: { key: "trigger" | "doneWhen" | "affects" | "onChange"; label: str
   { key: "onChange", label: "変更があったときの対応" },
 ];
 
-function TaskDetail({ project, task: t, artistName, assignees, now, onOpen }: { project: Project; task: Task; artistName: string; assignees: Assignee[]; now: string; onOpen: (id: string) => void }) {
+function TaskDetail({ project, task: t, artistName, assignees, now, onOpen }: { project: Project; task: Task; artistName: string; assignees: Assignee[]; now: string; onOpen: (id: string | null) => void }) {
   const { run } = useAction();
   const info = taskInfo(t);
   const save = (patch: Partial<Pick<Task, "title" | "status" | "assignee" | "exec" | "approver" | "start" | "due" | "trigger" | "doneWhen" | "affects" | "onChange">>) =>
@@ -341,8 +344,19 @@ function TaskDetail({ project, task: t, artistName, assignees, now, onOpen }: { 
             実行は外部（{personName(t.exec)}）です。外部の人はアプリに入らないので、担当の従業員が進み具合を確認してステータスを更新します。
           </Note>
         )}
-        <div className="mt-4">
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           <ChangeButton project={project} taskTitle={t.title} label="このタスクの変更を記録" size="sm" />
+          {!t.fixed && (
+            <button
+              onClick={() =>
+                confirm(`「${t.title}」を削除しますか？${project.phase >= 3 ? "（変更として記録されます）" : ""}`) &&
+                run(() => client.projects.removeTask({ projectId: project.id, taskId: t.id }), "タスクを削除しました").then((r) => r && onOpen(null))
+              }
+              className="ml-auto text-[12px] text-slate-400 hover:text-red-600"
+            >
+              このタスクを削除
+            </button>
+          )}
         </div>
       </div>
     </>
@@ -358,5 +372,100 @@ function Row({ label, warn, children }: { label: string; warn?: string; children
       </div>
       {children}
     </div>
+  );
+}
+
+/** タスクを追加（共同承認のあとは「変更」に記録） */
+function AddTaskButton({ project, artistName }: { project: Project; artistName: string }) {
+  const [open, setOpen] = useState(false);
+  const { run, pending } = useAction();
+  const field = "h-9 w-full rounded-lg border bg-white px-2.5 text-sm outline-none focus:border-primary";
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <>
+      <button onClick={() => setOpen(true)} className="h-8 rounded-lg border bg-card px-3 text-[12.5px] font-semibold text-primary hover:border-primary">
+        ＋ タスクを追加
+      </button>
+      {open && (
+        <Modal open onClose={() => setOpen(false)} title="タスクを追加" sub={project.phase >= 3 ? "共同承認のあとなので、追加は「変更」に記録されます" : project.title}>
+          <form
+            className="grid gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              run(
+                () =>
+                  client.projects.addTask({
+                    projectId: project.id,
+                    ws: f.get("ws") as Task["ws"],
+                    title: String(f.get("title")),
+                    start: String(f.get("start")),
+                    due: String(f.get("due")),
+                    exec: String(f.get("exec")),
+                    approver: String(f.get("approver")),
+                  }),
+                "タスクを追加しました",
+              ).then((r) => r && setOpen(false));
+            }}
+          >
+            <label className="text-xs font-semibold text-slate-600">
+              何をする
+              <input name="title" required className={cn(field, "mt-1")} placeholder="例：ラジオ出演の調整" />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-xs font-semibold text-slate-600">
+                流れ
+                <select name="ws" className={cn(field, "mt-1")}>
+                  {WORKSTREAMS.map((w) => (
+                    <option key={w.key} value={w.key}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <span />
+              <label className="text-xs font-semibold text-slate-600">
+                開始
+                <input name="start" type="date" required defaultValue={today} className={cn(field, "mt-1")} />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                期限
+                <input name="due" type="date" required defaultValue={today} className={cn(field, "mt-1")} />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                実行
+                <select name="exec" defaultValue="ws" className={cn(field, "mt-1")}>
+                  {Object.values(PEOPLE)
+                    .filter((p) => p.kind !== "none")
+                    .map((p) => (
+                      <option key={p.key} value={p.key}>
+                        {isExternalExec(p.key) ? `外部：${personName(p.key)}` : personName(p.key, artistName)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                誰が承認
+                <select name="approver" defaultValue="ws" className={cn(field, "mt-1")}>
+                  {Object.values(PEOPLE).map((p) => (
+                    <option key={p.key} value={p.key}>
+                      {personName(p.key, artistName)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setOpen(false)} className="h-9 rounded-lg border px-3 text-sm">
+                キャンセル
+              </button>
+              <button disabled={pending} className="h-9 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground">
+                追加する
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </>
   );
 }

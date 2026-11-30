@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { AccessCard } from "@/components/artist/access-card";
+import { KpiButton } from "@/components/artist/plan-editor";
 import { api } from "@/lib/orpc/server";
 import { buildAgenda } from "@/lib/domain/agenda";
 import { diffDays, nextMilestone, progress, today, ymd } from "@/lib/domain/calc";
@@ -43,6 +44,10 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
         </div>
         <Button variant="outline" asChild>
           <Link href={`/dashboard/artists/${id}/review`}>議題を見る</Link>
+        </Button>
+        <KpiButton artist={artist} />
+        <Button variant="outline" asChild>
+          <Link href={`/dashboard/artists/${id}/edit`}>プランを見直す</Link>
         </Button>
         <ReviewButton artist={artist} agenda={buildAgenda(artist, projects, approvals, now)} />
       </section>

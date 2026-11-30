@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { api } from "@/lib/orpc/server";
-import { BENCHMARKS } from "@/lib/domain/constants";
-import { ArtistAvatar, Note, PageHeader, Panel } from "@/components/app/ui";
+import { getCurrentMember } from "@/server/members";
+import { BenchmarksPanel } from "@/components/library/benchmarks-panel";
+import { ArtistAvatar, Note, PageHeader } from "@/components/app/ui";
 
 export default async function KnowledgePage() {
-  const [items, artists] = await Promise.all([api.library.knowledge(), api.artists.list()]);
+  const [items, artists, bm, me] = await Promise.all([api.library.knowledge(), api.artists.list(), api.library.benchmarks(), getCurrentMember()]);
   return (
     <>
-      <PageHeader title="ナレッジ" sub="企画の振り返りとキャリアレビューから集まった学び。AIの提案と計画チェックはここを参照します" />
+      <PageHeader title="ナレッジ" sub="企画の振り返りから集まった学びと、社内の目安。目安は計画チェック・AIの案・プランづくりで使われます。学びは次の企画の目標づくりの参考にします" />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <div className="grid content-start gap-4">
           {items.map((k) => {
@@ -47,22 +48,7 @@ export default async function KnowledgePage() {
             );
           })}
         </div>
-        <Panel title="社内の目安" className="self-start">
-          <table className="w-full text-[13px]">
-            <tbody>
-              {BENCHMARKS.map((b) => (
-                <tr key={b.label} className="border-b border-slate-100 last:border-b-0">
-                  <td className="px-5 py-2.5 text-xs">{b.label}</td>
-                  <td className="px-5 py-2.5 text-right">
-                    <b>{b.value}</b>
-                    <div className="text-[11.5px] text-muted-foreground">{b.source}</div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <div className="px-5 pb-4 text-xs text-muted-foreground">件数が少ないうちは参考値です</div>
-        </Panel>
+        <BenchmarksPanel bm={bm} canEdit={!!me?.is_admin} />
       </div>
     </>
   );

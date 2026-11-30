@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
 import { addDays, fmt, formatKpi, today } from "@/lib/domain/calc";
-import { CONDITIONAL_SCOPE, OUT_OF_SCOPE, WS_CORE, defaultScope } from "@/lib/domain/constants";
+import { DEFAULT_BENCHMARKS, type Benchmarks, CONDITIONAL_SCOPE, OUT_OF_SCOPE, WS_CORE, defaultScope } from "@/lib/domain/constants";
 import type { PillarKey, ScopeLevel } from "@/lib/domain/types";
 import { Note, Pill } from "@/components/app/ui";
 import { useToast } from "@/components/app/overlay";
@@ -90,7 +90,7 @@ function stepsTemplate(f: Form): StepDraft[] {
   return labels.map((label, i) => ({ label, text: "", focus: i === 0 ? ["work", "live"] : i === labels.length - 1 ? ["live", "base"] : ["fan", "live"] }));
 }
 
-export function NewArtistWizard() {
+export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }) {
   const router = useRouter();
   const toast = useToast();
   const [f, setF] = useState<Form>(initial);
@@ -170,8 +170,9 @@ export function NewArtistWizard() {
           t = listenersTarget;
           why = "過去の企画では半年で約1.8倍（SHUN）。年1.7倍で計算";
         } else if (/動員/.test(k.label)) {
-          t = Math.max(k.now + 50, Math.round((listenersTarget * 0.01) / 10) * 10);
-          why = `目標の月間リスナー${fmt(listenersTarget)}人 × ライブ転換率1.0%（社内実績0.8〜1.5%）`;
+          const conv = Math.round(((bm.convMin + bm.convMax) / 2) * 100) / 100;
+          t = Math.max(k.now + 50, Math.round((listenersTarget * conv) / 100 / 10) * 10);
+          why = `目標の月間リスナー${fmt(listenersTarget)}人 × ライブ転換率${conv}%（社内実績${bm.convMin}〜${bm.convMax}%の中間）`;
         } else if (/EP|アルバム|作品/.test(k.label)) {
           t = k.now + y;
           why = "年1作のペース";

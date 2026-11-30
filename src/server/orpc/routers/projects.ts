@@ -1,16 +1,41 @@
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, fmt, isImportantChange, today } from "@/lib/domain/calc";
-import type { Goal, Project } from "@/lib/domain/types";
+import type { Change, Goal, Project } from "@/lib/domain/types";
 import { applyPatch, assessSchedule, findMilestone } from "@/lib/domain/schedule";
 import { buildOptions, generatePlan, projectShape, type OptionKey } from "@/lib/domain/plan-generator";
-import { getTemplate, getArtist, getProject, insertApproval, insertKnowledge, insertProject, listProjects, mutateArtist, mutateProject, newId } from "@/server/repo";
+import { getBenchmarks, getTemplate, getArtist, getProject, insertApproval, insertKnowledge, insertProject, listProjects, mutateArtist, mutateProject, newId } from "@/server/repo";
 import { authedProcedure } from "../base";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const LIVE_TYPES = ["ワンマン", "ツアー", "対バン・イベント", "企画ライブ"];
 
 const nextChangeId = (p: Project) => `CH-${String(p.changes.length + 1).padStart(3, "0")}`;
+
+/** 費用がかかる変更を予算に足す（費目「変更」） */
+export function addChangeCostToBudget(p: Project, c: Change) {
+  if (c.cost > 0 && !p.budget.some((b) => b.item.startsWith(`${c.id} `))) p.budget.push({ category: "変更", item: `${c.id} ${c.title}`, plan: c.cost, committed: 0, paid: 0 });
+}
+
+/** 共同承認のあとの変更を記録する（権限内なら調整済み、重要なら判断待ち） */
+function recordChange(p: Project, x: Omit<Change, "id" | "date" | "by" | "status">) {
+  const c: Change = { ...x, id: nextChangeId(p), date: today(), by: "WS", status: x.judgement === "重要" ? "判断待ち" : "調整済み" };
+  p.changes.unshift(c);
+  return c;
+}
+
+const goalSchema = z.object({ id: z.string(), label: z.string().min(1), now: z.number().nullable(), target: z.number(), unit: z.string(), due: z.string(), basis: z.string(), pillar: pillarKey.nullable() });
+const modelSchema = z.object({
+  listeners: z.number(),
+  conv: z.number(),
+  capacity: z.number(),
+  price: z.number(),
+  merchRate: z.number(),
+  merchSpend: z.number(),
+  plays: z.number(),
+  perPlay: z.number(),
+  record: z.number().optional(),
+});
 
 export const projectsRouter = {
   list: authedProcedure.handler(({ context }) => listProjects(context.supabase)),
@@ -99,12 +124,125 @@ export const projectsRouter = {
         const { data: m } = await context.supabase.from("members").select("kind, status").eq("id", input.patch.assignee).maybeSingle();
         if (!m || m.kind !== "employee" || m.status === "disabled") throw new ORPCError("BAD_REQUEST", { message: "担当に割り当てられるのは従業員だけです" });
       }
-      return mutateProject(context.supabase, input.projectId, (p) => {
+      const r = await mutateProject(context.supabase, input.projectId, (p) => {
         const task = p.tasks.find((t) => t.id === input.taskId);
         if (!task) throw new ORPCError("NOT_FOUND", { message: "タスクが見つかりません" });
         Object.assign(task, input.patch);
-        return task;
+        return { task, artistId: p.artistId };
       });
+      // 承認者に本人が入っているタスクを「確認待ち」にしたら、判断待ちに上げる（本人用ページにも出る）
+      const t = r.task;
+      if (input.patch.status === "確認待ち" && (t.approver === "artist" || t.approver === "joint")) {
+        const { data: open } = await context.supabase.from("approvals").select("id").eq("project_id", input.projectId).eq("ref", t.id).or("ws.eq.false,artist.eq.false").limit(1);
+        if (!open?.length) {
+          await insertApproval(context.supabase, {
+            id: newId("A"),
+            kind: "task",
+            projectId: input.projectId,
+            artistId: r.artistId,
+            ref: t.id,
+            title: `${t.title}（完了の確認）`,
+            reason: t.doneWhen ? `完了条件：${t.doneWhen}` : "タスクの完了を確認",
+            due: t.due > today() ? t.due : addDays(today(), 3),
+            // 承認者が本人だけのときは、WSの承認は不要
+            ws: t.approver === "artist",
+            artist: false,
+          });
+        }
+      }
+      return t;
+    }),
+
+  /** タスクを追加（共同承認のあとは「変更」に記録） */
+  addTask: authedProcedure
+    .input(z.object({ projectId: z.string(), ws: z.enum(["plan", "audio", "visual", "dist", "promo", "live"]), title: z.string().min(1), start: z.string(), due: z.string(), exec: z.string(), approver: z.string() }))
+    .handler(({ input, context }) =>
+      mutateProject(context.supabase, input.projectId, (p) => {
+        const n = p.tasks.reduce((m, t) => Math.max(m, Number(t.id.replace(/\D/g, "")) || 0), 0) + 1;
+        const id = `T${String(n).padStart(2, "0")}`;
+        p.tasks.push({ id, ws: input.ws, title: input.title, exec: input.exec, approver: input.approver, start: input.start, due: input.due < input.start ? input.start : input.due, status: "未着手", goals: [], lever: null, assignee: null });
+        if (p.phase >= 3) recordChange(p, { title: `タスクの追加：${input.title}`, type: "追加", areas: ["日程"], cost: 0, days: 0, judgement: "権限内", memo: "担当者の権限内で追加" });
+        return { id };
+      }),
+    ),
+
+  /** タスクを削除（つながりからも外す。共同承認のあとは「変更」に記録） */
+  removeTask: authedProcedure.input(z.object({ projectId: z.string(), taskId: z.string() })).handler(({ input, context }) =>
+    mutateProject(context.supabase, input.projectId, (p) => {
+      const t = p.tasks.find((x) => x.id === input.taskId);
+      if (!t) throw new ORPCError("NOT_FOUND", { message: "タスクが見つかりません" });
+      if (t.fixed) throw new ORPCError("BAD_REQUEST", { message: "固定のタスクは削除できません。先に固定を外してください" });
+      p.tasks = p.tasks.filter((x) => x.id !== t.id).map((x) => (x.deps?.includes(t.id) ? { ...x, deps: x.deps.filter((d) => d !== t.id) } : x));
+      if (p.phase >= 3) recordChange(p, { title: `タスクの削除：${t.title}`, type: "中止", areas: ["日程"], cost: 0, days: 0, judgement: "権限内", memo: "担当者の権限内で削除" });
+      return { ok: true };
+    }),
+  ),
+
+  /** 予算の行を編集・追加・削除。共同承認のあとは「予算」の金額は変更として扱う（発注済み・支払済みはいつでも） */
+  updateBudget: authedProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        index: z.number().int().optional(),
+        patch: z.object({ category: z.string(), item: z.string(), plan: z.number().nullable(), committed: z.number().nullable(), paid: z.number().nullable() }).partial(),
+        remove: z.boolean().optional(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const sb = context.supabase;
+      const r = await mutateProject(sb, input.projectId, (p) => {
+        const approved = p.phase >= 3;
+        if (input.index === undefined) {
+          if (approved) throw new ORPCError("BAD_REQUEST", { message: "共同承認のあとに費用を足すときは「変更を記録」から記録してください（承認されると予算に入ります）" });
+          p.budget.push({ category: input.patch.category ?? "その他", item: input.patch.item ?? "新しい項目", plan: input.patch.plan ?? 0, committed: 0, paid: 0 });
+          return { change: null };
+        }
+        const b = p.budget[input.index];
+        if (!b) throw new ORPCError("NOT_FOUND", { message: "予算の行が見つかりません" });
+        if (input.remove) {
+          if (approved) throw new ORPCError("BAD_REQUEST", { message: "共同承認のあとは予算の行を削除できません" });
+          p.budget.splice(input.index, 1);
+          return { change: null };
+        }
+        const { plan, ...rest } = input.patch;
+        Object.assign(b, rest);
+        if (plan !== undefined && plan !== b.plan) {
+          if (!approved) b.plan = plan;
+          else {
+            // 承認済み予算の増減は「変更」として扱う（予算を超えるなら判断待ち）
+            const diff = (plan ?? 0) - (b.plan ?? 0);
+            const important = isImportantChange(p, { areas: ["費用"], cost: diff, days: 0 });
+            const c = recordChange(p, { title: `予算の変更：${b.category}・${b.item}`, type: "予算", areas: ["費用"], cost: diff, days: 0, judgement: important ? "重要" : "権限内", memo: important ? "承認済み予算を超えるため本人＋WSでの判断待ち" : "承認済み予算の範囲で調整" });
+            if (!important) b.plan = plan;
+            else c.memo += `（${b.item}：${b.plan ?? 0} → ${plan ?? 0}）`;
+            return { change: important ? c : null, artistId: p.artistId };
+          }
+        }
+        return { change: null };
+      });
+      if (r.change && "artistId" in r) {
+        await insertApproval(sb, { id: newId("A"), kind: "change", projectId: input.projectId, artistId: r.artistId as string, ref: r.change.id, title: r.change.title, reason: "承認済み予算を超える", due: addDays(today(), 5), ws: false, artist: false });
+      }
+      return { pending: !!r.change };
+    }),
+
+  /** 企画の目標と収支の前提を編集。共同承認のあとは方針の変更として判断待ちにし、承認で反映 */
+  updateGoals: authedProcedure
+    .input(z.object({ projectId: z.string(), goals: z.array(goalSchema), model: modelSchema }))
+    .handler(async ({ input, context }) => {
+      const sb = context.supabase;
+      const r = await mutateProject(sb, input.projectId, (p) => {
+        if (p.phase < 3) {
+          p.goals = input.goals;
+          p.model = input.model;
+          return { change: null, artistId: p.artistId };
+        }
+        const c = recordChange(p, { title: "目標・収支の前提の変更", type: "方針", areas: ["方針"], cost: 0, days: 0, judgement: "重要", memo: "共同承認した目標を変えるため本人＋WSでの判断待ち" });
+        c.goalsPatch = { goals: input.goals, model: input.model };
+        return { change: c, artistId: p.artistId };
+      });
+      if (r.change) await insertApproval(sb, { id: newId("A"), kind: "change", projectId: input.projectId, artistId: r.artistId, ref: r.change.id, title: "目標・収支の前提の変更", reason: "共同承認した目標を変えるため", due: addDays(today(), 5), ws: false, artist: false });
+      return { pending: !!r.change };
     }),
 
   /** 変更を記録。重要な変更は判断待ちに追加 */
@@ -137,6 +275,7 @@ export const projectsRouter = {
           by: "WS",
           memo: important ? "本人＋WSでの判断待ち" : "担当者の権限内で調整",
         });
+        if (!important) addChangeCostToBudget(p, p.changes[0]);
         return { id, important, artistId: p.artistId };
       });
       if (r.important) {
@@ -245,7 +384,7 @@ export const projectsRouter = {
       const now = today();
       const current = await getProject(sb, input.projectId);
       const artist = await getArtist(sb, current.artistId);
-      const o = buildOptions(current, artist, now).find((x) => x.key === (input.option as OptionKey))!;
+      const o = buildOptions(current, artist, now, await getBenchmarks(sb)).find((x) => x.key === (input.option as OptionKey))!;
       const tpl = await getTemplate(sb, input.templateId && input.templateId !== "standard" ? input.templateId : null);
       await mutateProject(sb, input.projectId, (p) => {
         const g = generatePlan(o, p, now, tpl);

@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Approval, Artist, Deal, Knowledge, Project, Song } from "@/lib/domain/types";
 import { STANDARD_TEMPLATE, type PlanTemplate } from "@/lib/domain/template";
+import { DEFAULT_BENCHMARKS, type Benchmarks } from "@/lib/domain/constants";
 
 /**
  * 業務データの読み書き（Supabase）。テーブルは supabase/migrations/20261123100000_business_data.sql。
@@ -197,10 +198,27 @@ export async function updateApproval(sb: Sb, id: string, patch: Partial<Pick<App
 
 /* ---------- 楽曲・案件・ナレッジ ---------- */
 
-export async function listSongs(sb: Sb, artistId: string): Promise<Song[]> {
-  const { data, error } = await sb.from("songs").select("no, title, beat, stage, rights, memo").eq("artist_id", artistId).order("sort");
+type SongRow = Omit<Song, "projectId"> & { id: string; project_id: string | null };
+const toSong = ({ project_id, ...r }: SongRow): Song => ({ ...r, projectId: project_id });
+
+export async function listSongs(sb: Sb, by: { artistId?: string; projectId?: string }): Promise<Song[]> {
+  let q = sb.from("songs").select("id, project_id, no, title, beat, stage, rights, memo").order("sort").order("no");
+  if (by.artistId) q = q.eq("artist_id", by.artistId);
+  if (by.projectId) q = q.eq("project_id", by.projectId);
+  const { data, error } = await q;
   if (error) fail("楽曲の取得", error);
-  return data as Song[];
+  return (data as SongRow[]).map(toSong);
+}
+
+export async function saveSong(sb: Sb, artistId: string, song: Song) {
+  const row = { artist_id: artistId, project_id: song.projectId ?? null, no: song.no, title: song.title, beat: song.beat, stage: song.stage, rights: song.rights, memo: song.memo };
+  const { error } = song.id ? await sb.from("songs").update(row).eq("id", song.id) : await sb.from("songs").insert({ ...row, sort: 999 });
+  if (error) fail("楽曲の保存", error);
+}
+
+export async function removeSong(sb: Sb, id: string) {
+  const { error } = await sb.from("songs").delete().eq("id", id);
+  if (error) fail("楽曲の削除", error);
 }
 
 export async function listDeals(sb: Sb, artistId?: string): Promise<Deal[]> {
@@ -209,6 +227,32 @@ export async function listDeals(sb: Sb, artistId?: string): Promise<Deal[]> {
   const { data, error } = await q;
   if (error) fail("案件の取得", error);
   return (data as (Omit<Deal, "artistId"> & { artist_id: string })[]).map(({ artist_id, ...d }) => ({ ...d, artistId: artist_id }));
+}
+
+export async function getDeal(sb: Sb, id: string): Promise<Deal> {
+  const { data, error } = await sb.from("deals").select("id, artist_id, title, stage, date, fee, next, sensitive").eq("id", id).maybeSingle();
+  if (error) fail("案件の取得", error);
+  if (!data) throw new ORPCError("NOT_FOUND", { message: "案件が見つかりません" });
+  const { artist_id, ...d } = data as Omit<Deal, "artistId"> & { artist_id: string };
+  return { ...d, artistId: artist_id };
+}
+
+export async function saveDeal(sb: Sb, d: Deal) {
+  const row = { id: d.id, artist_id: d.artistId, title: d.title, stage: d.stage, date: d.date, fee: d.fee, next: d.next, sensitive: !!d.sensitive };
+  const { error } = await sb.from("deals").upsert(row);
+  if (error) fail("案件の保存", error);
+}
+
+/* ---------- 設定（社内の目安） ---------- */
+
+export async function getBenchmarks(sb: Sb): Promise<Benchmarks> {
+  const { data } = await sb.from("app_settings").select("value").eq("key", "benchmarks").maybeSingle();
+  return { ...DEFAULT_BENCHMARKS, ...((data?.value as Partial<Benchmarks>) ?? {}) };
+}
+
+export async function saveBenchmarks(sb: Sb, bm: Benchmarks) {
+  const { error } = await sb.from("app_settings").upsert({ key: "benchmarks", value: bm, updated_at: new Date().toISOString() });
+  if (error) fail("社内の目安の保存", error);
 }
 
 export async function listKnowledge(sb: Sb): Promise<Knowledge[]> {

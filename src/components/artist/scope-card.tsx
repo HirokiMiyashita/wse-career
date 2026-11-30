@@ -19,7 +19,7 @@ export function ScopeCard({ scope }: { scope: Record<string, ScopeLevel> | null 
   return (
     <section className="mt-4 rounded-xl border bg-card p-5 shadow-xs">
       <b>WSの業務範囲</b>
-      <span className="ml-2 text-xs text-muted-foreground">タスクの担当を決めるときの注意表示に使われます</span>
+      <span className="ml-2 text-xs text-muted-foreground">契約で決めたWSの業務範囲（参考）。範囲外の作業はタスクで「個別協議」として扱います</span>
       <div className="mt-3 grid gap-3 md:grid-cols-3">
         {groups.map(([v, label, tone]) => (
           <div key={v}>

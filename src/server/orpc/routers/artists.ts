@@ -133,6 +133,71 @@ export const artistsRouter = {
       return { ok: true };
     }),
 
+  /** 現在地の更新：柱の指標の「いま」を更新する（本人の合意は不要） */
+  updateKpis: authedProcedure
+    .input(z.object({ artistId: z.string(), values: z.array(z.object({ pillarId: pillarKey, label: z.string(), now: z.number() })) }))
+    .handler(({ input, context }) =>
+      mutateArtist(context.supabase, input.artistId, (a) => {
+        input.values.forEach((v) => {
+          const k = a.plan.pillars.find((p) => p.id === v.pillarId)?.kpis.find((x) => x.label === v.label);
+          if (k) k.now = v.now;
+        });
+        return { ok: true };
+      }),
+    ),
+
+  /** プランの見直し：目指す姿・柱・ステップを変える。確定済みのプランは下書きに戻し、本人＋WSの合意を取り直す */
+  updatePlan: authedProcedure
+    .input(
+      z.object({
+        artistId: z.string(),
+        vision: z.string().min(1),
+        pillars: z.array(
+          z.object({ id: pillarKey, name: z.string().min(1), goal: z.string(), kpis: z.array(z.object({ label: z.string().min(1), base: z.number(), now: z.number(), target: z.number(), unit: z.string() })) }),
+        ),
+        steps: z.array(z.object({ label: z.string().min(1), text: z.string(), focus: z.array(pillarKey) })).min(1),
+        reason: z.string().optional(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const sb = context.supabase;
+      const r = await mutateArtist(sb, input.artistId, (a) => {
+        const wasConfirmed = a.plan.status === "確定";
+        a.plan.vision = input.vision;
+        a.plan.pillars = input.pillars;
+        // ステップの数が減ったときは、構想中の企画を範囲内に寄せる
+        a.plan.steps = input.steps;
+        a.plan.ideas = a.plan.ideas.map((x) => ({ ...x, step: Math.min(x.step, input.steps.length - 1) }));
+        if (wasConfirmed) {
+          a.plan.status = "下書き";
+          a.plan.reviews.unshift({
+            date: today(),
+            kind: "プランの見直し",
+            participants: "WS",
+            summary: input.reason?.trim() || "キャリアプランを見直した（本人の合意待ち）",
+            decisions: [`目指す姿：${input.vision}`, ...input.steps.map((s) => `${s.label}：${s.text}`)],
+            nextActions: ["本人と見直した内容を確認し、合意する"],
+          });
+        }
+        return { wasConfirmed, name: a.name };
+      });
+      if (r.wasConfirmed) {
+        await insertApproval(sb, {
+          id: newId("A"),
+          kind: "plan",
+          projectId: null,
+          artistId: input.artistId,
+          ref: "PLAN",
+          title: `${r.name} のキャリアプランの見直しの合意`,
+          reason: "目指す姿・柱・ステップを見直したため、本人とWSの合意が必要",
+          due: addDays(today(), 14),
+          ws: false,
+          artist: false,
+        });
+      }
+      return { needsAgreement: r.wasConfirmed };
+    }),
+
   /** ロードマップに構想中の企画を追加 */
   addIdea: authedProcedure
     .input(z.object({ artistId: z.string(), title: z.string().min(1), pillars: z.array(pillarKey), step: z.number().int().min(0) }))
