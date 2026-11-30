@@ -1,5 +1,6 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -7,7 +8,7 @@ import { findArtistLink } from "./link";
 
 export type JoinState = { message: string } | null;
 
-/** 本人用のURLから登録する：アーティストとして招待を作り、アカウントを作ってそのままログインする */
+/** 本人用のURLから登録する：URLを使用済みにし、アーティストとして招待を作って登録する。確認メールのリンクで有効になる */
 export async function joinWithLink(token: string, _prev: JoinState, formData: FormData): Promise<JoinState> {
   const name = String(formData.get("name") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
@@ -23,29 +24,40 @@ export async function joinWithLink(token: string, _prev: JoinState, formData: Fo
   const admin = createAdminClient();
   const { data: existing } = await admin.from("members").select("id").ilike("email", email).maybeSingle();
   if (existing) return { message: "このメールアドレスはすでに登録されています。下の「ログイン」から入ってください" };
+  const { data: pending } = await admin.from("invitations").select("id").ilike("email", email).eq("status", "pending").maybeSingle();
+  if (pending) return { message: "このメールアドレスには別の招待があります。届いているメールを確認するか、WSの担当者に確認してください" };
+
+  // URL は1人1回まで：先に「使用済み」にしてから登録する（同時に2人が使っても1人しか通らない）
+  const { data: claimed } = await admin.from("artist_links").update({ used_count: 1 }).eq("token", token).eq("used_count", 0).is("revoked_at", null).select("token");
+  if (!claimed?.length) return { message: "このURLはすでに登録に使われています。別の方が使う場合は、WSの担当者に新しいURLを依頼してください" };
+  const release = () => admin.from("artist_links").update({ used_count: 0 }).eq("token", token);
 
   // 登録は招待制（DB のトリガーが招待を確認する）なので、このURLの持ち主として招待を作る
-  const { data: pending } = await admin.from("invitations").select("id, kind, artist_id").ilike("email", email).eq("status", "pending").maybeSingle();
-  let createdInvitation: string | null = null;
-  if (pending) {
-    if (pending.kind !== "artist" || pending.artist_id !== link.artistId) return { message: "このメールアドレスには別の招待があります。WSの担当者に確認してください" };
-  } else {
-    const { data: inv, error } = await admin.from("invitations").insert({ email, kind: "artist", artist_id: link.artistId, invited_by: link.createdBy }).select("id").single();
-    if (error) return { message: `登録できませんでした：${error.message}` };
-    createdInvitation = inv.id;
+  const { data: inv, error: invErr } = await admin.from("invitations").insert({ email, kind: "artist", artist_id: link.artistId, invited_by: link.createdBy }).select("id").single();
+  if (invErr) {
+    await release();
+    return { message: `登録できませんでした：${invErr.message}` };
   }
 
-  const { error: userErr } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (userErr) {
-    if (createdInvitation) await admin.from("invitations").delete().eq("id", createdInvitation);
-    return { message: userErr.code === "email_exists" ? "このメールアドレスはすでに登録されています。下の「ログイン」から入ってください" : `登録できませんでした：${userErr.message}` };
-  }
-
+  // メールアドレスの確認を必須にする：確認メールのリンクを開くと、自分のページに入れる
   const supabase = await createClient();
-  const { error: loginErr } = await supabase.auth.signInWithPassword({ email, password });
-  if (loginErr) return { message: `登録はできましたが、ログインできませんでした：${loginErr.message}` };
-  const { error: onboardErr } = await supabase.rpc("complete_onboarding", { p_display_name: name });
-  if (onboardErr) return { message: `登録はできましたが、表示名を保存できませんでした：${onboardErr.message}` };
-  await admin.from("artist_links").update({ used_count: link.usedCount + 1 }).eq("token", token);
-  redirect("/me");
+  const { data: signed, error: signErr } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: `${await siteOrigin()}/auth/callback?next=/me` } });
+  if (signErr || !signed.user || !signed.user.identities?.length) {
+    await admin.from("invitations").delete().eq("id", inv.id);
+    await release();
+    return { message: signErr ? `登録できませんでした：${signErr.message}` : "このメールアドレスはすでに登録されています。下の「ログイン」から入ってください" };
+  }
+  // 表示名は先に保存しておき、確認メールのリンクを開いたときに有効にする（/auth/callback）
+  await admin.from("members").update({ display_name: name }).eq("id", signed.user.id);
+
+  // 確認メールが不要な設定の場合は、そのまま有効にして自分のページへ
+  if (signed.session) {
+    await supabase.rpc("complete_onboarding", { p_display_name: name });
+    redirect("/me");
+  }
+  redirect(`/join/sent?email=${encodeURIComponent(email)}`);
+}
+
+async function siteOrigin() {
+  return (await headers()).get("origin") ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 }

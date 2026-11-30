@@ -158,7 +158,7 @@ export const artistsRouter = {
     ]);
     if (error) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `本人用URLを取得できませんでした：${error.message}` });
     const now = new Date().toISOString();
-    const active = (links ?? []).find((l) => !l.revoked_at && l.expires_at > now) ?? null;
+    const active = (links ?? []).find((l) => !l.revoked_at && !l.used_count && l.expires_at > now) ?? null;
     return {
       link: active ? { token: active.token as string, expiresAt: active.expires_at as string, usedCount: active.used_count as number } : null,
       members: (members ?? []).map((m) => ({ name: (m.display_name as string) || (m.email as string), email: m.email as string, status: m.status as string })),

@@ -17,6 +17,7 @@ export function AccessCard({ artistId, artistName, access, origin }: { artistId:
   const toast = useToast();
   const url = access.link ? `${origin}/join/${access.link.token}` : "";
   const registered = access.members.filter((m) => m.status === "active");
+  const waiting = access.members.filter((m) => m.status === "invited");
 
   async function copy() {
     try {
@@ -33,12 +34,12 @@ export function AccessCard({ artistId, artistName, access, origin }: { artistId:
         <div className="min-w-60 flex-1">
           <b>本人用のページ</b>
           <div className="mt-0.5 text-[12.5px] text-slate-500">
-            {artistName}さん本人が、スマホで自分のゴール・現在地・予定を確認し、必要なものを承認できるページです。下のURLを本人に送ると、初回だけメールアドレスとパスワードを決めて使い始められます。
+            {artistName}さん本人が、スマホで自分のゴール・現在地・予定を確認し、必要なものを承認できるページです。下のURLを本人に送ると、メールアドレスとパスワードを決めて登録できます（確認メールのリンクを開くと使えるようになります）。URLは1人1回まで使えます。複数人で使う場合は、1人ずつ発行してください。
           </div>
         </div>
         <div className="flex gap-2">
           <Button size="sm" variant={access.link ? "outline" : "default"} disabled={pending} onClick={() => run(() => client.artists.issueLink({ artistId }), access.link ? "URLを発行し直しました（前のURLは使えなくなりました）" : "本人用のURLを発行しました")}>
-            {access.link ? "発行し直す" : "本人用のURLを発行"}
+            {access.link ? "発行し直す" : registered.length ? "次の人用のURLを発行" : "本人用のURLを発行"}
           </Button>
           {access.link && (
             <Button size="sm" variant="outline" disabled={pending} onClick={() => confirm("このURLを使えなくしますか？（登録済みの本人はそのまま使えます）") && run(() => client.artists.revokeLink({ artistId }), "URLを使えなくしました")}>
@@ -54,12 +55,13 @@ export function AccessCard({ artistId, artistName, access, origin }: { artistId:
             コピー
           </Button>
           <span className="w-full text-[11.5px] text-indigo-800">
-            {ymd(access.link.expiresAt.slice(0, 10))}まで有効 ・ このURLから登録した人 {access.link.usedCount}人 ・ 本人以外に転送しないよう伝えてください
+            {ymd(access.link.expiresAt.slice(0, 10))}まで有効 ・ 1人が登録すると使えなくなります ・ 本人以外に転送しないよう伝えてください
           </span>
         </div>
       )}
       <div className="mt-2.5 text-[12px] text-slate-600">
         登録済みの本人：{registered.length ? registered.map((m) => `${m.name}（${m.email}）`).join("、") : <span className="text-muted-foreground">まだいません</span>}
+        {waiting.length > 0 && <span className="ml-2 text-amber-700">確認メール待ち：{waiting.map((m) => m.email).join("、")}</span>}
       </div>
     </section>
   );

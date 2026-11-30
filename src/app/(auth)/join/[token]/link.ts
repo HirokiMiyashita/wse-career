@@ -15,6 +15,7 @@ export async function findArtistLink(token: string): Promise<ArtistLinkResult> {
     .maybeSingle();
   if (!data) return { ok: false, message: "URLが正しくありません" };
   if (data.revoked_at) return { ok: false, message: "このURLは使えなくなっています。WSの担当者に新しいURLを依頼してください" };
+  if (data.used_count > 0) return { ok: false, message: "このURLはすでに登録に使われています（1つのURLで登録できるのは1人です）。登録済みの方はログインしてください。別の方が使う場合は、WSの担当者に新しいURLを依頼してください" };
   if (data.expires_at < new Date().toISOString()) return { ok: false, message: "このURLは有効期限が切れています。WSの担当者に新しいURLを依頼してください" };
   const artist = (Array.isArray(data.artists) ? data.artists[0] : data.artists) as { name: string; color: string } | null;
   return {

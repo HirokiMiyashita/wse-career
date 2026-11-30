@@ -30,10 +30,11 @@ export function JoinForm({ token }: { token: string }) {
           <Input id="password2" name="password2" type="password" autoComplete="new-password" minLength={8} required />
         </div>
       </CardContent>
-      <CardFooter className="mt-6">
+      <CardFooter className="mt-6 flex-col gap-2">
         <Button type="submit" className="h-11 w-full" disabled={pending}>
-          {pending ? "登録しています…" : "登録して自分のページを開く"}
+          {pending ? "登録しています…" : "登録する"}
         </Button>
+        <p className="text-center text-xs text-muted-foreground">登録すると確認メールが届きます。このURLで登録できるのは1人だけです。</p>
       </CardFooter>
     </form>
   );
