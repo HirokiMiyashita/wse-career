@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createImplicitClient } from "@/lib/supabase/implicit";
 
 /** オープンリダイレクト対策: 自サイト内の相対パスのみ許可 */
 function safeNext(value: FormDataEntryValue | null, fallback = "/dashboard") {
@@ -23,12 +24,30 @@ export async function login(formData: FormData) {
       error.code === "email_not_confirmed"
         ? "メールアドレスの確認が完了していません。届いたメールのリンクを開いてください。"
         : "メールアドレスまたはパスワードが正しくありません。";
+    const resend = error.code === "email_not_confirmed" ? `&resend=${encodeURIComponent(email)}` : "";
     redirect(
-      `/login?error=${encodeURIComponent(message)}&next=${encodeURIComponent(next)}`,
+      `/login?error=${encodeURIComponent(message)}&next=${encodeURIComponent(next)}${resend}`,
     );
   }
 
   redirect(next);
+}
+
+/** 確認メールを送り直す（どのブラウザで開いても確認できるリンクで送る） */
+export async function resendConfirmation(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim();
+  const next = safeNext(formData.get("next"));
+  const origin =
+    (await headers()).get("origin") ?? process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
+  const { error } = await createImplicitClient().auth.resend({
+    type: "signup",
+    email,
+    options: { emailRedirectTo: `${origin}/confirmed` },
+  });
+  const info = error
+    ? `確認メールを送れませんでした（${error.message}）。少し時間をおいてもう一度お試しください。`
+    : `${email} に確認メールを送り直しました。届いたメールのリンクを開いてください。`;
+  redirect(`/login?${error ? "error" : "info"}=${encodeURIComponent(info)}&next=${encodeURIComponent(next)}`);
 }
 
 export async function signup(formData: FormData) {

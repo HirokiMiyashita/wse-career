@@ -23,7 +23,7 @@ function pack(rows: [number, number][][], a: number, b: number) {
 }
 
 /** 企画のガントチャート：上段に主な予定、下に6つの流れ。棒をクリックするとタスク詳細へ */
-export function Gantt({ project: p, now }: { project: Project; now: string }) {
+export function Gantt({ project: p, now, onOpenTask, selectedId }: { project: Project; now: string; onOpenTask?: (id: string) => void; selectedId?: string | null }) {
   const dates = [...p.tasks.flatMap((t) => [t.start, t.due]), ...p.milestones.map((m) => m.date)].map(parseDate);
   const mn = new Date(Math.min(...dates.map((d) => d.getTime())));
   const mx = new Date(Math.max(...dates.map((d) => d.getTime())));
@@ -113,23 +113,32 @@ export function Gantt({ project: p, now }: { project: Project; now: string }) {
                   const width = Math.max(X(addDays(t.due, 1)) - x, 0.8);
                   const top = 8 + row * 28;
                   const href = `/dashboard/projects/${p.id}/tasks?task=${t.id}`;
+                  // スケジュールの画面のまま、右にタスクの詳細を開く（onOpenTask がないときはタスク画面へ移動）
+                  const open = onOpenTask
+                    ? (e: React.MouseEvent) => {
+                        e.preventDefault();
+                        onOpenTask(t.id);
+                      }
+                    : undefined;
                   return (
                     <div key={t.id}>
                       <Link
                         href={href}
+                        onClick={open}
                         title={`${t.title}（${md(t.start)}〜${md(t.due)}）`}
                         className={cn(
                           "absolute h-[22px] overflow-hidden text-ellipsis whitespace-nowrap rounded-md border-l-[3px] px-2 text-[11.5px] leading-[22px] hover:brightness-95",
                           BAR[t.status],
                           isLate(t, now) && "shadow-[inset_0_0_0_1.5px_#dc2626]",
                           t.group && "outline-2 outline-offset-1 outline-dashed outline-indigo-500",
+                          selectedId === t.id && "ring-2 ring-primary ring-offset-1",
                         )}
                         style={{ left: `${x}%`, width: `${width}%`, top }}
                       >
                         {inside ? t.title : ""}
                       </Link>
                       {!inside && (
-                        <Link href={href} className="absolute whitespace-nowrap px-1.5 text-[11.5px] leading-[22px] text-slate-500 hover:text-primary" style={left ? { right: `${100 - x}%`, top } : { left: `${x + width}%`, top }}>
+                        <Link href={href} onClick={open} className={cn("absolute whitespace-nowrap px-1.5 text-[11.5px] leading-[22px] text-slate-500 hover:text-primary", selectedId === t.id && "font-semibold text-primary")} style={left ? { right: `${100 - x}%`, top } : { left: `${x + width}%`, top }}>
                           {t.title}
                         </Link>
                       )}

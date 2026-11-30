@@ -1,11 +1,12 @@
 import { today } from "@/lib/domain/calc";
 import { getProjectOr404 } from "@/server/queries";
-import { Gantt } from "@/components/project/gantt";
+import { listAssignees } from "@/server/members";
 import { NoPlan } from "@/components/project/no-plan";
+import { ScheduleView } from "@/components/project/schedule-view";
 
-export default async function SchedulePage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
-  const { project } = await getProjectOr404(id);
+export default async function SchedulePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ task?: string }> }) {
+  const [{ id }, { task }] = await Promise.all([params, searchParams]);
+  const [{ project, artist }, assignees] = await Promise.all([getProjectOr404(id), listAssignees()]);
   if (!project.tasks.length) return <NoPlan projectId={project.id} />;
-  return <Gantt project={project} now={today()} />;
+  return <ScheduleView project={project} artistName={artist.name} assignees={assignees} now={today()} initialTask={task ?? null} />;
 }

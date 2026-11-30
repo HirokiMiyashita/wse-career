@@ -4,11 +4,12 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { cn } from "@/lib/utils";
 
 /** 右から出るパネル */
-export function Sheet({ open, onClose, children, width = "w-[480px]" }: { open: boolean; onClose: () => void; children: React.ReactNode; width?: string }) {
+/** 右から出るペイン。modal=false のときは背景を暗くせず、後ろの画面も操作できる */
+export function Sheet({ open, onClose, children, width = "w-[480px]", modal = true }: { open: boolean; onClose: () => void; children: React.ReactNode; width?: string; modal?: boolean }) {
   useEscape(open, onClose);
   return (
     <>
-      <div className={cn("fixed inset-0 z-50 bg-slate-900/30 transition-opacity", open ? "opacity-100" : "pointer-events-none opacity-0")} onClick={onClose} />
+      {modal && <div className={cn("fixed inset-0 z-50 bg-slate-900/30 transition-opacity", open ? "opacity-100" : "pointer-events-none opacity-0")} onClick={onClose} />}
       <aside className={cn("fixed inset-y-0 right-0 z-50 flex max-w-full flex-col bg-card shadow-2xl transition-transform duration-200", width, open ? "translate-x-0" : "translate-x-full")}>
         <button onClick={onClose} className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-lg text-xl text-slate-500 hover:bg-muted" aria-label="閉じる">
           ×

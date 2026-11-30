@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { createImplicitClient } from "@/lib/supabase/implicit";
 import { findArtistLink } from "./link";
 
 export type JoinState = { message: string } | null;
@@ -40,18 +41,20 @@ export async function joinWithLink(token: string, _prev: JoinState, formData: Fo
   }
 
   // メールアドレスの確認を必須にする：確認メールのリンクを開くと、自分のページに入れる
-  const supabase = await createClient();
-  const { data: signed, error: signErr } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: `${await siteOrigin()}/auth/callback?next=/me` } });
+  // 確認メールのリンクは、登録したのと別のブラウザ（メールアプリから開いたブラウザなど）でも完了できる形にする
+  const { data: signed, error: signErr } = await createImplicitClient().auth.signUp({ email, password, options: { emailRedirectTo: `${await siteOrigin()}/confirmed` } });
   if (signErr || !signed.user || !signed.user.identities?.length) {
     await admin.from("invitations").delete().eq("id", inv.id);
     await release();
     return { message: signErr ? `登録できませんでした：${signErr.message}` : "このメールアドレスはすでに登録されています。下の「ログイン」から入ってください" };
   }
-  // 表示名は先に保存しておき、確認メールのリンクを開いたときに有効にする（/auth/callback）
+  // 表示名は先に保存しておき、確認メールのリンクを開いたときに有効にする（/confirmed）
   await admin.from("members").update({ display_name: name }).eq("id", signed.user.id);
 
   // 確認メールが不要な設定の場合は、そのまま有効にして自分のページへ
   if (signed.session) {
+    const supabase = await createClient();
+    await supabase.auth.setSession(signed.session);
     await supabase.rpc("complete_onboarding", { p_display_name: name });
     redirect("/me");
   }

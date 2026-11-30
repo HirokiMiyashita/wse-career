@@ -36,6 +36,7 @@ additional_redirect_urls = [
   "http://127.0.0.1:3000/auth/callback",
   "http://localhost:3000/welcome",
   "http://localhost:3000/auth/confirm",
+  "http://localhost:3000/confirmed",
 ]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true

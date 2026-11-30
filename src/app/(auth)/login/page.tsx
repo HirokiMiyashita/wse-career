@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { login } from "../actions";
+import { login, resendConfirmation } from "../actions";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -16,9 +16,9 @@ import { Label } from "@/components/ui/label";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; next?: string }>;
+  searchParams: Promise<{ error?: string; info?: string; next?: string; resend?: string }>;
 }) {
-  const { error, next } = await searchParams;
+  const { error, info, next, resend } = await searchParams;
 
   return (
     <Card>
@@ -29,6 +29,7 @@ export default async function LoginPage({
       <form action={login}>
         <CardContent className="flex flex-col gap-4">
           {error && <p className="text-sm text-destructive">{error}</p>}
+          {info && <p className="text-sm text-emerald-700">{info}</p>}
           <input type="hidden" name="next" value={next ?? "/dashboard"} />
           <div className="grid gap-2">
             <Label htmlFor="email">メールアドレス</Label>
@@ -57,6 +58,15 @@ export default async function LoginPage({
           </p>
         </CardFooter>
       </form>
+      {resend && (
+        <form action={resendConfirmation} className="px-6 pb-6">
+          <input type="hidden" name="email" value={resend} />
+          <input type="hidden" name="next" value={next ?? "/dashboard"} />
+          <Button type="submit" variant="outline" className="w-full">
+            確認メールを送り直す
+          </Button>
+        </form>
+      )}
     </Card>
   );
 }

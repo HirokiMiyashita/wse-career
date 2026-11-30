@@ -168,10 +168,17 @@ export function TaskBoard({ project, artistName, assignees, now, initialTask }: 
         </div>
       )}
 
-      <Sheet open={!!open} onClose={() => openTask(null)}>
-        {open && <TaskDetail key={open.id} project={project} task={open} artistName={artistName} assignees={assignees} now={now} onOpen={openTask} />}
-      </Sheet>
+      <TaskSheet project={project} artistName={artistName} assignees={assignees} now={now} task={open} onOpen={openTask} />
     </>
+  );
+}
+
+/** タスクの詳細を右に開くペイン（タスク画面・スケジュール画面で共通） */
+export function TaskSheet({ project, artistName, assignees, now, task, onOpen, modal = true }: { project: Project; artistName: string; assignees: Assignee[]; now: string; task: Task | null; onOpen: (id: string | null) => void; modal?: boolean }) {
+  return (
+    <Sheet open={!!task} onClose={() => onOpen(null)} modal={modal}>
+      {task && <TaskDetail key={task.id} project={project} task={task} artistName={artistName} assignees={assignees} now={now} onOpen={onOpen} />}
+    </Sheet>
   );
 }
 

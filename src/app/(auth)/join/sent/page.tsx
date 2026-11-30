@@ -9,7 +9,7 @@ export default async function JoinSentPage({ searchParams }: { searchParams: Pro
       <CardHeader>
         <CardTitle>確認メールを送りました</CardTitle>
         <CardDescription>
-          {email ? `${email} に` : ""}届いたメールのリンクを開くと、自分のページが使えるようになります。リンクは、登録したのと同じブラウザで開いてください。
+          {email ? `${email} に` : ""}届いたメールのリンクを開くと、自分のページが使えるようになります。
         </CardDescription>
       </CardHeader>
       <CardContent className="text-sm text-muted-foreground">
