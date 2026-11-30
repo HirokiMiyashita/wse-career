@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { api } from "@/lib/orpc/server";
-import { diffDays, isLate, md, pillarProgress, today, weekday, ymd } from "@/lib/domain/calc";
+import { diffDays, isLate, md, openMilestones, pillarProgress, today, weekday, ymd } from "@/lib/domain/calc";
 import { ArtistAvatar, Bar, PageHeader, Panel, Pill, Tag } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
 import { NewProjectButton } from "@/components/project/new-project-dialog";
@@ -14,7 +14,8 @@ export default async function DashboardPage() {
   const artistName = (id: string) => artists.find((a) => a.id === id)?.name ?? id;
 
   const upcoming = projects
-    .flatMap((p) => p.milestones.map((m) => ({ ...m, project: p })))
+    .filter((p) => p.phase < 5)
+    .flatMap((p) => openMilestones(p).map((m) => ({ ...m, project: p })))
     .filter((m) => m.date >= now && diffDays(now, m.date) <= 70)
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 6);

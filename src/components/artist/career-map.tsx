@@ -112,7 +112,7 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
                       </Tag>
                     ))}
                   </div>
-                  {p.next && (
+                  {p.next && p.phase < 5 && (
                     <div className="mt-2 text-[11.5px] text-muted-foreground">
                       次：{md(p.next.date)} {p.next.label}
                     </div>

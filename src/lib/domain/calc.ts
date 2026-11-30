@@ -42,8 +42,10 @@ export const progress = (p: Project) =>
   p.tasks.length ? Math.round((p.tasks.filter((t) => t.status === "完了").length / p.tasks.length) * 100) : 0;
 export const budgetSum = (p: Project, key: "plan" | "committed" | "paid") =>
   p.budget.reduce((s, b) => s + (b[key] ?? 0), 0);
+/** 予定のうち、まだ意味のあるもの（共同承認が済んだ企画の「共同承認」は除く） */
+export const openMilestones = (p: Project) => p.milestones.filter((m) => !(p.phase >= 3 && m.label === "共同承認"));
 export const nextMilestone = (p: Project, now: string) =>
-  [...p.milestones].sort((a, b) => a.date.localeCompare(b.date)).find((m) => m.date >= now) ?? null;
+  [...openMilestones(p)].sort((a, b) => a.date.localeCompare(b.date)).find((m) => m.date >= now) ?? null;
 
 /** タスクの必要情報（業務フロー08の8項目） */
 export function taskInfo(t: Task) {

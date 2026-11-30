@@ -1,4 +1,6 @@
+import { ORPCError } from "@orpc/server";
 import { z } from "zod";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, today } from "@/lib/domain/calc";
 import { getApproval, listApprovals, mutateArtist, mutateProject, updateApproval } from "@/server/repo";
 import { authedProcedure } from "../base";
@@ -11,14 +13,30 @@ export const approvalsRouter = {
     .input(z.object({ id: z.string(), who: z.enum(["ws", "artist"]) }))
     .handler(async ({ input, context }) => {
       const sb = context.supabase;
+      const { data: me } = await sb.from("members").select("kind, artist_id, status").eq("id", context.user.id).maybeSingle();
+      if (!me || me.status === "disabled") throw new ORPCError("FORBIDDEN", { message: "メンバーではありません" });
       const a = await getApproval(sb, input.id);
-      const next = { ws: a.ws, artist: a.artist, [input.who]: !a[input.who] };
-      await updateApproval(sb, a.id, { [input.who]: next[input.who] });
+
+      // アーティスト本人：自分の判断待ちに「本人として承認」だけできる。
+      // アーティストには DB の書き込み権限がないため、確認したうえで管理用クライアントで記録・反映する
+      let writer = sb;
+      let next: { ws: boolean; artist: boolean };
+      if (me.kind === "artist") {
+        if (input.who !== "artist" || a.artistId !== me.artist_id) throw new ORPCError("FORBIDDEN", { message: "本人として承認できるのは、自分の判断待ちだけです" });
+        if (a.artist) return { confirmed: a.ws && a.artist };
+        writer = createAdminClient();
+        await updateApproval(writer, a.id, { artist: true, artistVia: "app" });
+        next = { ws: a.ws, artist: true };
+      } else {
+        const value = !a[input.who];
+        await updateApproval(sb, a.id, input.who === "ws" ? { ws: value } : { artist: value, artistVia: "ws" });
+        next = { ws: a.ws, artist: a.artist, [input.who]: value };
+      }
       const confirmed = next.ws && next.artist;
       if (!confirmed) return { confirmed };
 
       if (a.kind === "plan") {
-        await mutateArtist(sb, a.artistId, (artist) => {
+        await mutateArtist(writer, a.artistId, (artist) => {
           const pl = artist.plan;
           pl.status = "確定";
           pl.reviews.unshift({
@@ -33,7 +51,7 @@ export const approvalsRouter = {
         });
       }
       if (a.projectId) {
-        await mutateProject(sb, a.projectId, (p) => {
+        await mutateProject(writer, a.projectId, (p) => {
           if (a.kind === "project") {
             // 企画の共同承認：実行中に進め、企画書の承認タスクを完了にする
             if (p.phase === 2) p.phase = 3;

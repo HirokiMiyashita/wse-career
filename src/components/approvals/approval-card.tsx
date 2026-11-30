@@ -47,8 +47,8 @@ export function ApprovalCard({
         <Button variant="outline" className={cn(a.ws && ok)} disabled={pending} onClick={() => toggle("ws")}>
           {a.ws ? "✓ WS承認済み" : "WSとして承認"}
         </Button>
-        <Button variant="outline" className={cn(a.artist && ok)} disabled={pending} onClick={() => toggle("artist")}>
-          {a.artist ? "✓ 本人確認済み" : "本人の確認を記録"}
+        <Button variant="outline" className={cn(a.artist && ok)} disabled={pending || a.artistVia === "app"} onClick={() => toggle("artist")}>
+          {a.artist ? (a.artistVia === "app" ? "✓ 本人がアプリで承認" : "✓ 本人確認済み") : "本人の確認を記録"}
         </Button>
       </div>
       <Link href={href} className="mt-2.5 inline-block text-xs text-primary">

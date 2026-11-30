@@ -28,7 +28,7 @@ export default async function ApprovalsPage() {
           );
         })}
       </div>
-      <p className="mt-3.5 text-xs text-muted-foreground">本人の確認は、本人がツールで承認するか、WSが「本人確認済み」として記録します（本人へのアカウント付与範囲は未確定）。</p>
+      <p className="mt-3.5 text-xs text-muted-foreground">本人の確認は、本人がアプリ（スマホの本人用画面）で承認するか、本人に確認したうえでWSが「本人の確認を記録」で記録します。</p>
     </>
   );
 }

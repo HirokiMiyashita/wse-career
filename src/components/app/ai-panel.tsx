@@ -106,6 +106,7 @@ export function AiPanel({ artists, projects }: { artists: AiArtistInfo[]; projec
 
   return (
     <>
+      {pathname !== "/dashboard/artists/new" && (
       <button
         onClick={() => setOpen(true)}
         className="fixed bottom-6 right-6 z-40 flex h-11 items-center gap-2 rounded-full bg-slate-900 pl-3.5 pr-4 text-sm font-bold text-white shadow-xl hover:bg-black"
@@ -113,6 +114,7 @@ export function AiPanel({ artists, projects }: { artists: AiArtistInfo[]; projec
         <span className="size-5 rounded-full bg-linear-to-br from-indigo-300 to-indigo-600" />
         <span className="hidden sm:inline">AIに相談</span>
       </button>
+      )}
       <aside className={cn("fixed inset-y-0 right-0 z-[55] flex w-[460px] max-w-full flex-col bg-card shadow-2xl transition-transform duration-200", open ? "translate-x-0" : "translate-x-full")}>
         <div className="relative border-b px-5 py-4">
           <button onClick={() => setOpen(false)} className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-lg text-xl text-slate-500 hover:bg-muted" aria-label="閉じる">

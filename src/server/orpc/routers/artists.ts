@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, today } from "@/lib/domain/calc";
 import { ARTIST_COLORS } from "@/lib/domain/constants";
@@ -147,4 +148,41 @@ export const artistsRouter = {
         return { added: true };
       }),
     ),
+
+  /** 本人用のURL（初回の登録用リンク）と、登録済みの本人アカウント */
+  access: authedProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => {
+    const sb = context.supabase;
+    const [{ data: links, error }, { data: members }] = await Promise.all([
+      sb.from("artist_links").select("token, created_at, expires_at, revoked_at, used_count").eq("artist_id", input.artistId).order("created_at", { ascending: false }),
+      sb.from("members").select("display_name, email, status").eq("kind", "artist").eq("artist_id", input.artistId),
+    ]);
+    if (error) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `本人用URLを取得できませんでした：${error.message}` });
+    const now = new Date().toISOString();
+    const active = (links ?? []).find((l) => !l.revoked_at && l.expires_at > now) ?? null;
+    return {
+      link: active ? { token: active.token as string, expiresAt: active.expires_at as string, usedCount: active.used_count as number } : null,
+      members: (members ?? []).map((m) => ({ name: (m.display_name as string) || (m.email as string), email: m.email as string, status: m.status as string })),
+    };
+  }),
+
+  /** 本人用のURLを発行する（有効なものがあれば取り消してから新しく発行） */
+  issueLink: authedProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => {
+    const sb = context.supabase;
+    await getArtist(sb, input.artistId);
+    const now = new Date();
+    await sb.from("artist_links").update({ revoked_at: now.toISOString() }).eq("artist_id", input.artistId).is("revoked_at", null);
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    const token = Buffer.from(bytes).toString("base64url");
+    const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { error } = await sb.from("artist_links").insert({ token, artist_id: input.artistId, created_by: context.user.id, expires_at: expiresAt });
+    if (error) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `本人用URLを発行できませんでした：${error.message}` });
+    return { token, expiresAt };
+  }),
+
+  /** 本人用のURLを使えなくする */
+  revokeLink: authedProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => {
+    const { error } = await context.supabase.from("artist_links").update({ revoked_at: new Date().toISOString() }).eq("artist_id", input.artistId).is("revoked_at", null);
+    if (error) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `取り消せませんでした：${error.message}` });
+    return { ok: true };
+  }),
 };

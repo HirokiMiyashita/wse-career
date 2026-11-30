@@ -24,6 +24,8 @@ export default async function DashboardLayout({
   const member = await getCurrentMember();
   if (!member || member.status === "disabled") redirect("/auth/error?reason=no_member");
   if (member.status === "invited" || !member.display_name) redirect("/welcome");
+  // アーティストは本人用の画面へ
+  if (member.kind === "artist") redirect("/me");
 
   const [artists, projects, approvals] = await Promise.all([api.artists.list(), api.projects.list(), api.approvals.list()]);
   const now = today();

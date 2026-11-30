@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { headers } from "next/headers";
+import { AccessCard } from "@/components/artist/access-card";
 import { api } from "@/lib/orpc/server";
 import { buildAgenda } from "@/lib/domain/agenda";
 import { diffDays, nextMilestone, progress, today, ymd } from "@/lib/domain/calc";
@@ -11,7 +13,9 @@ import { ScopeCard } from "@/components/artist/scope-card";
 
 export default async function ArtistPlanPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [artist, artists, projects, approvals] = await Promise.all([getArtistOr404(id), api.artists.list(), api.projects.list(), api.approvals.list()]);
+  const [artist, artists, projects, approvals, access, h] = await Promise.all([getArtistOr404(id), api.artists.list(), api.projects.list(), api.approvals.list(), api.artists.access({ artistId: id }), headers()]);
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const origin = `${h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
   const pl = artist.plan;
   const now = today();
   const planApproval = approvals.find((a) => a.kind === "plan" && a.artistId === id) ?? null;
@@ -22,6 +26,7 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
   return (
     <>
       {pl.status === "下書き" && planApproval && <DraftBanner approval={planApproval} reviewDate={pl.nextReview} />}
+      <AccessCard artistId={id} artistName={artist.name} access={access} origin={origin} />
       <section className="rounded-xl border bg-linear-to-b from-white to-indigo-50/40 p-5 shadow-xs">
         <div className="text-[12.5px] font-bold text-accent-foreground">{pl.horizon}に目指す姿</div>
         <div className="mt-1.5 text-[22px] font-bold leading-normal tracking-tight">{pl.vision}</div>

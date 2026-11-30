@@ -192,6 +192,8 @@ export interface Approval {
   due: string;
   ws: boolean;
   artist: boolean;
+  /** 本人の確認の記録方法：本人がアプリで承認（app）／WSが本人に確認して記録（ws） */
+  artistVia?: "app" | "ws" | null;
 }
 export type RightsState = "ok" | "ng" | "na";
 export interface Song {

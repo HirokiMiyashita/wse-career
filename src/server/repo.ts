@@ -136,6 +136,7 @@ interface ApprovalRow {
   due: string;
   ws: boolean;
   artist: boolean;
+  artist_via: "app" | "ws" | null;
 }
 const toApproval = (r: ApprovalRow): Approval => ({
   id: r.id,
@@ -148,8 +149,9 @@ const toApproval = (r: ApprovalRow): Approval => ({
   due: r.due,
   ws: r.ws,
   artist: r.artist,
+  artistVia: r.artist_via,
 });
-const APPROVAL_COLUMNS = "id, kind, project_id, artist_id, ref, title, reason, due, ws, artist";
+const APPROVAL_COLUMNS = "id, kind, project_id, artist_id, ref, title, reason, due, ws, artist, artist_via";
 
 export async function listApprovals(sb: Sb): Promise<Approval[]> {
   const { data, error } = await sb.from("approvals").select(APPROVAL_COLUMNS).order("created_at", { ascending: false });
@@ -180,8 +182,15 @@ export async function insertApproval(sb: Sb, a: Approval) {
   if (error) fail("判断待ちの作成", error);
 }
 
-export async function updateApproval(sb: Sb, id: string, patch: Partial<Pick<Approval, "ws" | "artist">>) {
-  const { error } = await sb.from("approvals").update(patch).eq("id", id);
+export async function updateApproval(sb: Sb, id: string, patch: Partial<Pick<Approval, "ws" | "artist" | "artistVia">>) {
+  const row: Record<string, unknown> = {};
+  if (patch.ws !== undefined) row.ws = patch.ws;
+  if (patch.artist !== undefined) {
+    row.artist = patch.artist;
+    row.artist_via = patch.artist ? (patch.artistVia ?? "ws") : null;
+    row.artist_at = patch.artist ? new Date().toISOString() : null;
+  }
+  const { error } = await sb.from("approvals").update(row).eq("id", id);
   if (error) fail("判断待ちの更新", error);
 }
 
