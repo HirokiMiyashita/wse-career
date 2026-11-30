@@ -42,7 +42,7 @@ export async function joinWithLink(token: string, _prev: JoinState, formData: Fo
 
   // メールアドレスの確認を必須にする：確認メールのリンクを開くと、自分のページに入れる
   // 確認メールのリンクは、登録したのと別のブラウザ（メールアプリから開いたブラウザなど）でも完了できる形にする
-  const { data: signed, error: signErr } = await createImplicitClient().auth.signUp({ email, password, options: { emailRedirectTo: `${await siteOrigin()}/confirmed` } });
+  const { data: signed, error: signErr } = await createImplicitClient().auth.signUp({ email, password, options: { emailRedirectTo: `${await siteOrigin()}/confirmed`, data: { via: "artist_link" } } });
   if (signErr || !signed.user || !signed.user.identities?.length) {
     await admin.from("invitations").delete().eq("id", inv.id);
     await release();

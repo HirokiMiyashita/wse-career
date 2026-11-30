@@ -61,7 +61,8 @@ export function WelcomeForm({ complete, signedIn, hasMember, needsPassword, defa
         if (password.length < 8) return setError("パスワードは8文字以上にしてください");
         if (password !== formData.get("password2")) return setError("確認用のパスワードが一致しません");
         const { error: e } = await createClient().auth.updateUser({ password });
-        if (e) return setError(`パスワードを設定できませんでした：${e.message}`);
+        // すでに同じパスワードが設定されている場合（本人用URLで登録済みなど）はそのまま進める
+        if (e && e.code !== "same_password") return setError(`パスワードを設定できませんでした：${e.message}`);
       }
       const r = await completeOnboarding(String(formData.get("name") ?? ""));
       if (r?.message) setError(r.message);
