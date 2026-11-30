@@ -53,6 +53,15 @@ function ApprovalDetail({ a, project }: { a: Approval; project: Project | undefi
       </div>
     );
   const change = a.kind === "change" ? project?.changes.find((c) => c.id === a.ref) : undefined;
+  if (change?.type === "日程")
+    return (
+      <div className="space-y-1.5 rounded-xl bg-slate-50 p-3 text-[12.5px] text-slate-600">
+        {change.memo.split("／").map((l) => (
+          <div key={l}>{l.startsWith("重要：") ? <span className="text-amber-700">{l.replace("重要：", "理由：")}</span> : `・${l}`}</div>
+        ))}
+        <div className="text-[11.5px] text-muted-foreground">承認がそろうと、この日程に変わります。</div>
+      </div>
+    );
   if (change)
     return (
       <dl className="grid grid-cols-[64px_1fr] gap-x-2 gap-y-1 rounded-xl bg-slate-50 p-3 text-[12.5px] text-slate-600">

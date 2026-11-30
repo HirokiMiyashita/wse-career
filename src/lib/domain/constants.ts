@@ -95,10 +95,10 @@ export const BENCHMARKS: { label: string; value: string; source: string }[] = [
 export const CHANGE_TEMPLATES: { key: string; type: string; areas: string[]; cost: number; days: number; keywords: string[] }[] = [
   { key: "客演追加", type: "追加", areas: ["録音日", "契約・権利", "MIX", "配信クレジット", "予算"], cost: 80000, days: 0, keywords: ["客演", "MIX", "クレジット", "権利"] },
   { key: "MV撮影日変更", type: "延期", areas: ["スタジオ", "出演者", "ジャケット撮影", "編集", "告知"], cost: 0, days: 7, keywords: ["撮影", "MV", "編集", "ジャケット"] },
-  { key: "発売延期", type: "延期", areas: ["配信納品", "先行曲", "広告", "ライブ告知", "費用"], cost: 0, days: 14, keywords: ["配信", "告知", "プロモーション", "PR"] },
-  { key: "ワンマンを途中追加", type: "追加", areas: ["会場", "券売", "作品の施策", "予算", "人員"], cost: 600000, days: 0, keywords: ["会場", "チケット", "告知"] },
+  { key: "発売延期", type: "延期", areas: ["主な予定", "配信納品", "先行曲", "広告", "ライブ告知", "費用"], cost: 0, days: 14, keywords: ["配信", "告知", "プロモーション", "PR"] },
+  { key: "ワンマンを途中追加", type: "追加", areas: ["方針", "主な予定", "会場", "券売", "作品の施策", "予算", "人員"], cost: 600000, days: 0, keywords: ["会場", "チケット", "告知"] },
   { key: "その他", type: "その他", areas: [], cost: 0, days: 0, keywords: [] },
 ];
-export const BASE_CHANGE_AREAS = ["品質", "費用", "日程", "権利", "関係者"];
+export const BASE_CHANGE_AREAS = ["主な予定", "方針", "品質", "費用", "日程", "権利", "関係者"];
 
 export const ARTIST_COLORS = ["#2B8A3E", "#D6336C", "#1971C2", "#5F3DC4", "#E67700"];

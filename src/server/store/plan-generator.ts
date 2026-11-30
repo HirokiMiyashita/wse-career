@@ -193,13 +193,18 @@ export function generatePlan(o: PlanOption, p: Project, now: string) {
     add({ ws: "live", title: "収支の確認（数値は経理から共有）", exec: "ws", approver: "joint", start: addDays(L, 1), due: addDays(L, 28), goals: G(moneyGoal), trigger: "精算完了の連絡", doneWhen: "収支を記録し振り返りへ", affects: "振り返り", onChange: "—" });
   }
 
+  // 主な予定：発売・配信・告知・公演は「固定」（外や本人に約束した日）。共同承認は動かしてよい
+  const showName = o.showName.replace(/（.*）/, "");
+  const announceId = o.announce && o.announce === R ? "M-release" : "M-announce";
   const milestones: Milestone[] = [
-    { date: approve, label: "共同承認" },
-    ...o.singles.map((d, j) => ({ date: d, label: `先行曲${N[j]} 配信${j === o.singles.length - 1 && o.mvCount ? "＋MV" : ""}` })),
-    ...(R ? [{ date: R, label: o.announce === R ? `${o.releaseName}発売・${o.showName.replace(/（.*）/, "")}発表` : `${o.releaseName}発売` }] : []),
-    ...(o.announce && o.announce !== R ? [{ date: o.announce, label: "告知開始" }] : []),
-    ...(o.show ? [{ date: o.show, label: o.showName.replace(/（.*）/, "") }] : []),
+    { id: "M-approve", date: approve, label: "共同承認", fixed: false },
+    ...o.singles.map((d, j) => ({ id: `M-single${j}`, date: d, label: `先行曲${N[j]} 配信${j === o.singles.length - 1 && o.mvCount ? "＋MV" : ""}`, fixed: true })),
+    ...(R ? [{ id: "M-release", date: R, label: o.announce === R ? `${o.releaseName}発売・${showName}発表` : `${o.releaseName}発売`, fixed: true }] : []),
+    ...(o.announce && o.announce !== R ? [{ id: "M-announce", date: o.announce, label: "告知開始", fixed: true }] : []),
+    ...(o.show ? [{ id: "M-show", date: o.show, label: showName, fixed: true }] : []),
   ].sort((a, b) => a.date.localeCompare(b.date));
+
+  linkTasks(tasks, o, announceId);
 
   const songsCount = o.releaseName === "アルバム" ? 10 : o.releaseName === "EP" ? 5 : 1;
   const small = o.capacity > 0 && o.capacity < 200;
@@ -238,4 +243,87 @@ export function optionSummary(o: PlanOption, p: Project, now: string) {
   const required = o.show && o.listenersTarget ? (o.capacity / o.listenersTarget) * 100 : 0;
   const weeks = o.announce && o.show ? Math.round(diffDays(o.announce, o.show) / 7) : 0;
   return { total, required, weeks, taskCount: g.tasks.length, plan: g };
+}
+
+/**
+ * タスクのつながり（前のタスク）・間に合わせる予定・固定を付ける。
+ * 日程をドラッグしたときに「後ろにつながるタスク」と「固定の予定に間に合うか」を判定するのに使う。
+ */
+function linkTasks(tasks: Task[], o: PlanOption, announceId: string) {
+  const find = (re: RegExp) => tasks.filter((t) => re.test(t.title));
+  const one = (re: RegExp) => find(re)[0];
+  const dep = (t: Task | undefined, ...before: (Task | undefined)[]) => {
+    if (!t) return;
+    const ids = before.filter((x): x is Task => !!x && x.id !== t.id).map((x) => x.id);
+    if (ids.length) t.deps = [...new Set([...(t.deps ?? []), ...ids])];
+  };
+  const due = (t: Task | undefined, milestone: string) => {
+    if (t) t.milestone = milestone;
+  };
+
+  // 企画
+  dep(one(/予算・役割分担/), one(/企画の目的/));
+  dep(one(/共同承認（企画書）/), one(/予算・役割分担/));
+  due(one(/共同承認（企画書）/), "M-approve");
+
+  // 音源
+  const beat = one(/ビート・権利条件/);
+  dep(beat, one(/収録曲の確定/));
+  const rec = one(/レコーディング（残りの曲）/);
+  dep(rec, beat);
+  const mix = tasks.find((t) => t.title === "MIX");
+  const master = tasks.find((t) => t.title === "MASTER");
+  dep(mix, rec);
+  dep(master, mix);
+  const singleRec = o.singles.map((_, j) => one(new RegExp(`先行曲${N[j]} 録音`)));
+  singleRec.forEach((t) => dep(t, beat));
+  const soloRec = one(/^録音・MIX・MASTER$/);
+  dep(soloRec, beat);
+
+  // ビジュアル
+  const shoot = one(/共通撮影/);
+  const mvEdit = one(/MV編集/);
+  const jacket = one(/ジャケット制作/);
+  dep(shoot, one(/MV企画/));
+  dep(mvEdit, shoot);
+  dep(jacket, shoot);
+  if (mvEdit) due(mvEdit, o.singles.length ? `M-single${o.singles.length - 1}` : "M-release");
+
+  // 配信・宣伝（先行曲）
+  o.singles.forEach((_, j) => {
+    const reg = one(new RegExp(`先行曲${N[j]} 配信登録`));
+    const pub = one(new RegExp(`先行曲${N[j]} 公開`));
+    dep(reg, singleRec[j], jacket);
+    due(reg, `M-single${j}`);
+    dep(pub, reg);
+    due(pub, `M-single${j}`);
+    if (pub) pub.fixed = true;
+  });
+  const credit = one(/クレジット・権利情報/);
+  const relReg = one(new RegExp(`^${o.releaseName}配信登録`));
+  dep(relReg, master ?? soloRec ?? singleRec[singleRec.length - 1], credit, jacket);
+  due(relReg, "M-release");
+  dep(one(/PR・メディア送付/), mvEdit);
+
+  // ライブ
+  const hold = one(/会場仮押さえ/);
+  const contract = one(/会場本契約/);
+  const ticket = one(/チケット券種/);
+  const announce = one(/告知開始/);
+  dep(contract, hold);
+  dep(ticket, contract);
+  dep(announce, ticket);
+  due(contract, announceId);
+  due(ticket, announceId);
+  due(announce, announceId);
+  if (announce) announce.fixed = true;
+  const setlist = one(/演出・セットリスト/);
+  const rehearsal = one(/リハーサル/);
+  const show = one(/本番$/);
+  dep(one(/ライブ物販/), announce);
+  dep(rehearsal, setlist);
+  dep(show, rehearsal);
+  dep(one(/収支の確認/), show);
+  [one(/ライブ物販/), setlist, rehearsal, show].forEach((t) => due(t, "M-show"));
+  if (show) show.fixed = true;
 }

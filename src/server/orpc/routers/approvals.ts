@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { addDays, today } from "@/lib/domain/calc";
+import { applyPatch } from "@/lib/domain/schedule";
 import { getApproval, listApprovals, mutateArtist, mutateProject, updateApproval } from "@/server/repo";
 import { authedProcedure } from "../base";
 
@@ -61,7 +62,15 @@ export const approvalsRouter = {
             if (p.planSource) p.planSource = p.planSource.replace("（共同承認前の下書き）", "（共同承認済み）");
           }
           const change = p.changes.find((c) => c.id === a.ref);
-          if (change) change.status = "承認済み";
+          if (change) {
+            change.status = "承認済み";
+            // 日程の変更：承認がそろった時点で反映する
+            if (change.patch) {
+              const after = applyPatch(p, change.patch);
+              p.tasks = after.tasks;
+              p.milestones = after.milestones;
+            }
+          }
           const task = p.tasks.find((t) => t.id === a.ref);
           if (task && task.status === "確認待ち") task.status = "完了";
           // この判断を着手条件にしていた保留中のタスクを再開

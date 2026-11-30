@@ -11,6 +11,7 @@ import { Note, Pill, Tag, TaskStatusPill, statusTone } from "@/components/app/ui
 import { useAction } from "@/components/app/use-action";
 import { cn } from "@/lib/utils";
 import { ChangeButton } from "./change-dialog";
+import { findMilestone, isFixedMilestone } from "@/lib/domain/schedule";
 
 export interface Assignee {
   id: string;
@@ -199,6 +200,14 @@ function TaskDetail({ project, task: t, artistName, assignees, now, onOpen }: { 
   const assigneeGone = !!t.assignee && !assignees.some((a) => a.id === t.assignee);
   const input = "w-full rounded-lg border bg-white px-2.5 py-1.5 text-sm outline-none focus:border-primary";
   const group = t.group ? project.tasks.filter((x) => x.group === t.group && x.id !== t.id) : [];
+  // 日付の変更は、ドラッグと同じ判定を通す（共同承認後は記録し、固定の予定に影響するなら判断待ち）
+  const moveDates = (start: string, due: string) =>
+    run(
+      () => client.projects.moveSchedule({ projectId: project.id, tasks: [{ id: t.id, start, due }], milestones: [] }),
+      (r) => (r.result === "pending" ? "固定の予定に影響するため「判断待ち」に上げました（承認で反映）" : r.result === "recorded" ? "日程を変更し、変更として記録しました" : "日程を変更しました"),
+    );
+  const deps = (t.deps ?? []).map((id) => project.tasks.find((x) => x.id === id)).filter((x): x is Task => !!x);
+  const deadline = t.milestone ? findMilestone(project, t.milestone) : null;
 
   return (
     <>
@@ -263,12 +272,46 @@ function TaskDetail({ project, task: t, artistName, assignees, now, onOpen }: { 
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           <Row label="開始">
-            <input type="date" className={input} defaultValue={t.start} onBlur={(e) => e.target.value !== t.start && save({ start: e.target.value })} />
+            <input type="date" className={input} defaultValue={t.start} onBlur={(e) => e.target.value && e.target.value !== t.start && moveDates(e.target.value, e.target.value > t.due ? e.target.value : t.due)} />
           </Row>
           <Row label="期限">
-            <input type="date" className={input} defaultValue={t.due} onBlur={(e) => e.target.value !== t.due && save({ due: e.target.value })} />
+            <input type="date" className={input} defaultValue={t.due} onBlur={(e) => e.target.value && e.target.value !== t.due && moveDates(t.start > e.target.value ? e.target.value : t.start, e.target.value)} />
           </Row>
         </div>
+        <Row label="日程のつながり">
+          <div className="space-y-1.5 text-[13px]">
+            <div>
+              <span className="text-muted-foreground">前のタスク：</span>
+              {deps.length ? (
+                deps.map((x, i) => (
+                  <span key={x.id}>
+                    {i > 0 && "、"}
+                    <button onClick={() => onOpen(x.id)} className="text-primary hover:underline">
+                      {x.title}
+                    </button>
+                  </span>
+                ))
+              ) : (
+                <span className="text-muted-foreground">なし</span>
+              )}
+            </div>
+            <div>
+              <span className="text-muted-foreground">間に合わせる予定：</span>
+              {deadline ? (
+                <span className={cn(t.due > deadline.m.date && t.status !== "完了" && "font-semibold text-red-600")}>
+                  {md(deadline.m.date)} {deadline.m.label}
+                  {isFixedMilestone(deadline.m) && " 🔒"}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">なし</span>
+              )}
+            </div>
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="checkbox" checked={!!t.fixed} onChange={(e) => run(() => client.projects.setFixed({ projectId: project.id, taskId: t.id, fixed: e.target.checked }), e.target.checked ? "固定にしました" : "固定を外しました")} />
+              固定（本番・告知など、日程を動かさないタスク）
+            </label>
+          </div>
+        </Row>
         {FIELDS.map((f) => (
           <Row key={f.key} label={f.label} warn={t[f.key] ? undefined : "未入力"}>
             <textarea

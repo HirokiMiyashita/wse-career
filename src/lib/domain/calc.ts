@@ -133,10 +133,16 @@ export function planChecks(p: Project, now: string): { level: "ok" | "wa" | "ng"
 }
 
 /** 変更が「本人＋WSで判断」になるか（業務フロー02-④。基準値は仮） */
+/**
+ * 重要な変更（本人＋WSで判断）か。日数や金額の大きさではなく「何に影響するか」で決める。
+ *   - 主な予定（発売日・公演日・告知など、外や本人に約束した日）が動く
+ *   - 承認済みの予算を超える
+ *   - 契約・権利の条件、企画の方針（追加・差し替え・中止・統合）に関わる
+ * 日程のドラッグは src/lib/domain/schedule.ts の assessSchedule で同じ考え方で判定する。
+ */
 export function isImportantChange(p: Project, c: Pick<Change, "areas" | "cost" | "days">) {
   return (
-    c.areas.some((a) => /権利|契約/.test(a)) ||
-    (c.cost > 0 && (budgetSum(p, "committed") + c.cost > budgetSum(p, "plan") || c.cost >= 100000)) ||
-    c.days >= 14
+    c.areas.some((a) => /権利|契約|主な予定|方針/.test(a)) ||
+    (c.cost > 0 && budgetSum(p, "committed") + c.cost > budgetSum(p, "plan"))
   );
 }

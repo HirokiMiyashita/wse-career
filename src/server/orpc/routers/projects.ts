@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, fmt, isImportantChange, today } from "@/lib/domain/calc";
 import type { Goal, Project } from "@/lib/domain/types";
+import { applyPatch, assessSchedule, findMilestone } from "@/lib/domain/schedule";
 import { buildOptions, generatePlan, projectShape, type OptionKey } from "@/server/store/plan-generator";
 import { getArtist, getProject, insertApproval, insertKnowledge, insertProject, listProjects, mutateArtist, mutateProject, newId } from "@/server/repo";
 import { authedProcedure } from "../base";
@@ -154,6 +155,87 @@ export const projectsRouter = {
       }
       return { id: r.id, important: r.important };
     }),
+
+  /**
+   * 日程を動かす（スケジュールのドラッグ）。
+   * 共同承認の前：そのまま反映（下書きなので記録しない）
+   * 共同承認のあと：重要でなければ反映して変更として記録、重要なら反映せずに判断待ちへ（承認で反映）
+   */
+  moveSchedule: authedProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        tasks: z.array(z.object({ id: z.string(), start: z.string(), due: z.string() })),
+        milestones: z.array(z.object({ id: z.string(), date: z.string() })),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const sb = context.supabase;
+      const patch = { tasks: input.tasks, milestones: input.milestones };
+      if (!patch.tasks.length && !patch.milestones.length) throw new ORPCError("BAD_REQUEST", { message: "変更がありません" });
+      const r = await mutateProject(sb, input.projectId, (p) => {
+        const a = assessSchedule(p, patch);
+        if (!a.lines.length) return { result: "none" as const, a, p };
+        const recordable = p.phase >= 3;
+        if (!a.important || !recordable) {
+          const after = applyPatch(p, patch);
+          p.tasks = after.tasks;
+          p.milestones = after.milestones;
+        }
+        if (!recordable) return { result: "applied" as const, a, p };
+        const id = nextChangeId(p);
+        const first = a.lines[0].split("：")[0];
+        p.changes.unshift({
+          id,
+          date: today(),
+          title: `日程の変更：${first}${a.lines.length > 1 ? ` ほか${a.lines.length - 1}件` : ""}`,
+          type: "日程",
+          areas: a.important ? ["主な予定", "日程"] : ["日程"],
+          cost: 0,
+          days: 0,
+          judgement: a.important ? "重要" : "権限内",
+          status: a.important ? "判断待ち" : "調整済み",
+          by: "WS",
+          memo: [...a.lines, ...a.reasons.map((x) => `重要：${x}`)].join("／"),
+          patch: a.important ? patch : undefined,
+        });
+        return { result: a.important ? ("pending" as const) : ("recorded" as const), a, p, changeId: id };
+      });
+      if (r.result === "pending" && r.changeId) {
+        await insertApproval(sb, {
+          id: newId("A"),
+          kind: "change",
+          projectId: r.p.id,
+          artistId: r.p.artistId,
+          ref: r.changeId,
+          title: `日程の変更：${r.a.lines[0]}${r.a.lines.length > 1 ? ` ほか${r.a.lines.length - 1}件` : ""}`,
+          reason: r.a.reasons.join("／"),
+          due: addDays(today(), 5),
+          ws: false,
+          artist: false,
+        });
+      }
+      return { result: r.result, reasons: r.a.reasons, warnings: r.a.warnings, lines: r.a.lines };
+    }),
+
+  /** 固定（動かさない）の切り替え：タスクまたは主な予定 */
+  setFixed: authedProcedure
+    .input(z.object({ projectId: z.string(), taskId: z.string().optional(), milestoneId: z.string().optional(), fixed: z.boolean() }))
+    .handler(({ input, context }) =>
+      mutateProject(context.supabase, input.projectId, (p) => {
+        if (input.taskId) {
+          const t = p.tasks.find((x) => x.id === input.taskId);
+          if (!t) throw new ORPCError("NOT_FOUND", { message: "タスクが見つかりません" });
+          t.fixed = input.fixed;
+        }
+        if (input.milestoneId) {
+          const hit = findMilestone(p, input.milestoneId);
+          if (!hit) throw new ORPCError("NOT_FOUND", { message: "予定が見つかりません" });
+          p.milestones[hit.i] = { ...hit.m, id: input.milestoneId, fixed: input.fixed };
+        }
+        return { ok: true };
+      }),
+    ),
 
   /** 進め方の案（またはテンプレート＝案A）を企画に反映（共同承認前の下書き） */
   applyPlan: authedProcedure

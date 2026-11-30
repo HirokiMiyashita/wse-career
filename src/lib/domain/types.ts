@@ -86,8 +86,12 @@ export interface Goal {
   pillar: PillarKey | null;
 }
 export interface Milestone {
+  /** 予定の ID（古いデータにはないので、無い場合は並び順から m0, m1… とみなす） */
+  id?: string;
   date: string;
   label: string;
+  /** 固定：外や本人に約束した日（発売・配信・公演・告知など）。未設定のときはラベルから判定 */
+  fixed?: boolean;
 }
 export interface Task {
   id: string;
@@ -111,6 +115,12 @@ export interface Task {
   affects?: string;
   /** 変更時の対応 */
   onChange?: string;
+  /** 前のタスク（これが終わってから着手する）。日程をずらすときの「後ろにつながるタスク」に使う */
+  deps?: string[];
+  /** 間に合わせる主な予定の ID（この予定の日までに終える） */
+  milestone?: string;
+  /** 固定：日程を動かさないタスク（本番・告知など） */
+  fixed?: boolean;
   /** まとめて実施（共通撮影など）のグループ */
   group?: string;
   note?: string;
@@ -135,6 +145,12 @@ export interface Change {
   status: "判断待ち" | "調整済み" | "承認済み";
   by: string;
   memo: string;
+  /** 日程の変更内容。重要な変更は承認がそろった時点でこの内容を反映する */
+  patch?: SchedulePatch;
+}
+export interface SchedulePatch {
+  tasks: { id: string; start: string; due: string }[];
+  milestones: { id: string; date: string }[];
 }
 export interface PlanModel {
   listeners: number;

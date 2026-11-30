@@ -24,8 +24,17 @@ export default async function ChangesPage({ params }: { params: Promise<{ id: st
                   <Tag>{c.type}</Tag>
                 </div>
                 <div className="mb-2 mt-0.5 text-[11.5px] text-muted-foreground">
-                  {ymd(c.date)} ・ {c.by} ・ {c.memo}
+                  {ymd(c.date)} ・ {c.by}
+                  {c.type !== "日程" && ` ・ ${c.memo}`}
                 </div>
+                {c.type === "日程" && (
+                  <ul className="mb-2 text-[12px] text-slate-600">
+                    {c.memo.split("／").map((l) => (
+                      <li key={l}>・{l}</li>
+                    ))}
+                  </ul>
+                )}
+                {c.patch && c.status === "判断待ち" && <div className="mb-2 text-[11.5px] font-semibold text-amber-700">本人＋WSの承認がそろうと、この日程に反映されます</div>}
                 <div className="flex flex-wrap gap-1">
                   {c.areas.map((a) => (
                     <Tag key={a} variant="white">
@@ -38,7 +47,7 @@ export default async function ChangesPage({ params }: { params: Promise<{ id: st
                 <Pill tone={c.status === "判断待ち" ? "wait" : "done"}>{c.status}</Pill>
                 <div className="mt-1.5 text-[11.5px] text-muted-foreground">{c.judgement === "重要" ? "本人＋WSで判断" : "担当者が調整"}</div>
                 <div className="mt-0.5 text-[11.5px]">
-                  費用 {c.cost ? `+${yen(c.cost)}` : "±0"} ・ 日程 {c.days ? `+${c.days}日` : "影響なし"}
+                  {c.type === "日程" ? (c.judgement === "重要" ? "固定の予定に影響" : "固定の予定に影響なし") : `費用 ${c.cost ? `+${yen(c.cost)}` : "±0"} ・ 日程 ${c.days ? `+${c.days}日` : "影響なし"}`}
                 </div>
               </div>
             </div>
