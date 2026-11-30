@@ -10,16 +10,16 @@ export type JoinState = { message: string } | null;
 
 /** 本人用のURLから登録する：URLを使用済みにし、アーティストとして招待を作って登録する。確認メールのリンクで有効になる */
 export async function joinWithLink(token: string, _prev: JoinState, formData: FormData): Promise<JoinState> {
-  const name = String(formData.get("name") ?? "").trim();
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
-  if (!name) return { message: "表示名を入力してください" };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { message: "メールアドレスの形式が正しくありません" };
   if (password.length < 8) return { message: "パスワードは8文字以上にしてください" };
   if (password !== formData.get("password2")) return { message: "確認用のパスワードが一致しません" };
 
   const link = await findArtistLink(token);
   if (!link.ok) return { message: link.message };
+  // 表示名はアーティスト名で固定（本人が入力する必要はない）
+  const name = link.artistName || email;
 
   const admin = createAdminClient();
   const { data: existing } = await admin.from("members").select("id").ilike("email", email).maybeSingle();

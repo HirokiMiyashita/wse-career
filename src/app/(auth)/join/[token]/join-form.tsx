@@ -14,10 +14,6 @@ export function JoinForm({ token }: { token: string }) {
       <CardContent className="flex flex-col gap-4">
         {state?.message && <p className="text-sm text-destructive">{state.message}</p>}
         <div className="grid gap-2">
-          <Label htmlFor="name">表示名</Label>
-          <Input id="name" name="name" required placeholder="例：サンプル太郎" />
-        </div>
-        <div className="grid gap-2">
           <Label htmlFor="email">メールアドレス</Label>
           <Input id="email" name="email" type="email" autoComplete="email" required />
         </div>

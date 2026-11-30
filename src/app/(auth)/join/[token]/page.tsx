@@ -62,7 +62,7 @@ export default async function JoinPage({ params }: { params: Promise<{ token: st
           <b className="text-[15px]">{link.artistName}</b>
         </div>
         <CardTitle>{link.artistName}さんのページです</CardTitle>
-        <CardDescription>WSと一緒に作ったキャリアプランのゴールと現在地、これからの予定を確認できます。承認をお願いすることもあります。最初の1回だけ、メールアドレスとパスワードを決めてください。</CardDescription>
+        <CardDescription>WSと一緒に作ったキャリアプランのゴールと現在地、これからの予定を確認できます。承認をお願いすることもあります。最初の1回だけ、ログインに使うメールアドレスとパスワードを決めてください。</CardDescription>
       </CardHeader>
       <JoinForm token={token} />
       <CardContent className="pt-0 text-center text-sm text-muted-foreground">
