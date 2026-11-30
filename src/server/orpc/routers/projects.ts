@@ -3,8 +3,8 @@ import { z } from "zod";
 import { addDays, fmt, isImportantChange, today } from "@/lib/domain/calc";
 import type { Goal, Project } from "@/lib/domain/types";
 import { applyPatch, assessSchedule, findMilestone } from "@/lib/domain/schedule";
-import { buildOptions, generatePlan, projectShape, type OptionKey } from "@/server/store/plan-generator";
-import { getArtist, getProject, insertApproval, insertKnowledge, insertProject, listProjects, mutateArtist, mutateProject, newId } from "@/server/repo";
+import { buildOptions, generatePlan, projectShape, type OptionKey } from "@/lib/domain/plan-generator";
+import { getTemplate, getArtist, getProject, insertApproval, insertKnowledge, insertProject, listProjects, mutateArtist, mutateProject, newId } from "@/server/repo";
 import { authedProcedure } from "../base";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
@@ -239,21 +239,22 @@ export const projectsRouter = {
 
   /** 進め方の案（またはテンプレート＝案A）を企画に反映（共同承認前の下書き） */
   applyPlan: authedProcedure
-    .input(z.object({ projectId: z.string(), option: z.enum(["A", "B", "C"]), source: z.enum(["ai", "template"]).default("ai") }))
+    .input(z.object({ projectId: z.string(), option: z.enum(["A", "B", "C"]), source: z.enum(["ai", "template"]).default("ai"), templateId: z.string().optional() }))
     .handler(async ({ input, context }) => {
       const sb = context.supabase;
       const now = today();
       const current = await getProject(sb, input.projectId);
       const artist = await getArtist(sb, current.artistId);
       const o = buildOptions(current, artist, now).find((x) => x.key === (input.option as OptionKey))!;
+      const tpl = await getTemplate(sb, input.templateId && input.templateId !== "standard" ? input.templateId : null);
       await mutateProject(sb, input.projectId, (p) => {
-        const g = generatePlan(o, p, now);
+        const g = generatePlan(o, p, now, tpl);
         const { listenersGoal, liveGoal } = projectShape(p);
         const end = g.milestones[g.milestones.length - 1]?.date ?? addDays(now, 90);
         p.tasks = g.tasks;
         p.milestones = g.milestones;
         p.budget = g.budget;
-        p.planSource = input.source === "template" ? "標準テンプレートから作成（共同承認前の下書き）" : `AI案${o.key}「${o.title}」を採用（共同承認前の下書き）`;
+        p.planSource = input.source === "template" ? `テンプレート「${tpl.name}」から作成（共同承認前の下書き）` : `AI案${o.key}「${o.title}」を採用・テンプレート「${tpl.name}」（共同承認前の下書き）`;
         p.period = `${now.slice(0, 7).replace("-", "/")} – ${addDays(end, 28).slice(0, 7).replace("-", "/")}（予定）`;
         p.model.capacity = o.capacity;
         p.model.listeners = o.listenersTarget;
@@ -271,7 +272,7 @@ export const projectsRouter = {
         p.changes.unshift({
           id: nextChangeId(p),
           date: now,
-          title: input.source === "template" ? "標準テンプレートから計画を作成" : `AI案${o.key}「${o.title}」を計画に反映`,
+          title: input.source === "template" ? `テンプレート「${tpl.name}」から計画を作成` : `AI案${o.key}「${o.title}」を計画に反映`,
           type: "計画作成",
           areas: ["日程", "担当", "予算", "タスク"],
           cost: 0,

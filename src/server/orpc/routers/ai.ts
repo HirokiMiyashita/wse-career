@@ -3,8 +3,8 @@ import type { AiBlock } from "@/lib/domain/ai";
 import { fmt, isLate, pillarProgress, today } from "@/lib/domain/calc";
 import { PEOPLE, WORKSTREAMS } from "@/lib/domain/constants";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
-import { buildOptions, optionSummary, projectShape, type OptionKey } from "@/server/store/plan-generator";
-import { getArtist, getProject, listApprovals, listArtists, listProjects } from "@/server/repo";
+import { buildOptions, optionSummary, projectShape, type OptionKey, type TemplateBody } from "@/lib/domain/plan-generator";
+import { getArtist, getProject, getTemplate, listApprovals, listArtists, listProjects } from "@/server/repo";
 import type { Approval } from "@/lib/domain/types";
 import { authedProcedure } from "../base";
 
@@ -26,7 +26,7 @@ const IDEAS: Record<string, { title: string; pillars: PillarKey[]; reason: strin
   ],
 };
 
-function planOptions(p: Project, artist: Artist, now: string): AiBlock[] {
+function planOptions(p: Project, artist: Artist, now: string, tpl: TemplateBody): AiBlock[] {
   const step = artist.plan.steps[p.step] ?? artist.plan.steps[0];
   const fanKpi = artist.plan.pillars.find((x) => x.id === "fan")?.kpis[0];
   const { listenersGoal } = projectShape(p);
@@ -40,7 +40,7 @@ function planOptions(p: Project, artist: Artist, now: string): AiBlock[] {
       type: "options",
       projectId: p.id,
       options: buildOptions(p, artist, now).map((o) => {
-        const s = optionSummary(o, p, now);
+        const s = optionSummary(o, p, now, tpl);
         return {
           key: o.key,
           title: o.title,
@@ -68,16 +68,17 @@ interface Ctx {
   projects: Project[];
   artists: Artist[];
   approvals: Approval[];
+  tpl: TemplateBody;
 }
 
-function answer(q: string, { artist, project, projects, artists, approvals }: Ctx): AiBlock[] {
+function answer(q: string, { artist, project, projects, artists, approvals, tpl }: Ctx): AiBlock[] {
   const now = today();
   if (/進め方の案/.test(q)) {
     const target = project ?? (artist ? (projects.find((p) => p.artistId === artist.id && !p.tasks.length && p.phase < 2) ?? null) : null);
     const targetArtist = target ? (artists.find((a) => a.id === target.artistId) ?? null) : null;
     if (target && targetArtist) {
       if (target.phase >= 2) return [{ type: "text", text: "この企画はすでに共同承認に進んでいます。計画の変更は「変更を記録」から行ってください。" }];
-      return planOptions(target, targetArtist, now);
+      return planOptions(target, targetArtist, now, tpl);
     }
     return [{ type: "text", text: "進め方の案を出す企画を開いてから、もう一度お試しください。" }];
   }
@@ -163,11 +164,11 @@ export const aiRouter = {
     .input(z.object({ question: z.string().min(1), artistId: z.string().optional(), projectId: z.string().optional() }))
     .handler(async ({ input, context }) => {
       const sb = context.supabase;
-      const [artists, projects, approvals] = await Promise.all([listArtists(sb), listProjects(sb), listApprovals(sb)]);
+      const [artists, projects, approvals, tpl] = await Promise.all([listArtists(sb), listProjects(sb), listApprovals(sb), getTemplate(sb)]);
       const project = input.projectId ? (projects.find((p) => p.id === input.projectId) ?? null) : null;
       const artistId = project?.artistId ?? input.artistId;
       const artist = artistId ? (artists.find((a) => a.id === artistId) ?? null) : null;
-      return { blocks: answer(input.question, { artist, project, projects, artists, approvals }) };
+      return { blocks: answer(input.question, { artist, project, projects, artists, approvals, tpl }) };
     }),
 
   /** 採用前のプレビュー（日程・担当・予算・注意点） */
@@ -178,7 +179,8 @@ export const aiRouter = {
       const p = await getProject(context.supabase, input.projectId);
       const artist = await getArtist(context.supabase, p.artistId);
       const o = buildOptions(p, artist, now).find((x) => x.key === (input.option as OptionKey))!;
-      const s = optionSummary(o, p, now);
+      const tpl = await getTemplate(context.supabase);
+      const s = optionSummary(o, p, now, tpl);
       const kinds: Record<string, string> = { ws: "WS", artist: "本人", ext: "外部", joint: "共同", tbd: "未指定" };
       const byKind: Record<string, number> = {};
       s.plan.tasks.forEach((t) => {
@@ -191,7 +193,7 @@ export const aiRouter = {
       if (s.weeks && s.weeks < 8) warnings.push(`告知期間が${s.weeks}週と、目安（8〜10週）より短めです`);
       return {
         blocks: [
-          { type: "text", text: `案${o.key}を、日程・担当・予算・タスクに展開しました（下書き）。` },
+          { type: "text", text: `案${o.key}を、テンプレート「${tpl.name}」で日程・担当・予算・タスクに展開しました（下書き）。` },
           {
             type: "preview",
             projectId: input.projectId,

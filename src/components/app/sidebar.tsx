@@ -84,6 +84,7 @@ export function Sidebar({ artists, pending, email, isAdmin }: { artists: NavArti
         <div className="hidden px-2.5 pb-1.5 pt-4 text-[11px] font-semibold text-muted-foreground md:block">学び</div>
         {item("/dashboard/knowledge", pathname.startsWith("/dashboard/knowledge"), <><Icon name="book" />ナレッジ</>)}
         <div className="hidden px-2.5 pb-1.5 pt-4 text-[11px] font-semibold text-muted-foreground md:block">設定</div>
+        {item("/dashboard/templates", pathname.startsWith("/dashboard/templates"), <><Icon name="grid" />計画テンプレート</>)}
         {item(
           "/dashboard/members",
           pathname.startsWith("/dashboard/members"),

@@ -2,6 +2,7 @@ import "server-only";
 import { ORPCError } from "@orpc/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Approval, Artist, Deal, Knowledge, Project, Song } from "@/lib/domain/types";
+import { STANDARD_TEMPLATE, type PlanTemplate } from "@/lib/domain/template";
 
 /**
  * 業務データの読み書き（Supabase）。テーブルは supabase/migrations/20261123100000_business_data.sql。
@@ -226,4 +227,34 @@ export async function listKnowledge(sb: Sb): Promise<Knowledge[]> {
 export async function insertKnowledge(sb: Sb, k: Knowledge) {
   const { error } = await sb.from("knowledge").insert({ project_id: k.projectId, artist_id: k.artistId, title: k.title, date: k.date, metrics: k.metrics, learning: k.learning });
   if (error) fail("ナレッジの登録", error);
+}
+
+/* ---------- 計画テンプレート ---------- */
+
+interface TemplateRow {
+  id: string;
+  name: string;
+  description: string;
+  is_default: boolean;
+  tasks: PlanTemplate["tasks"];
+  budget: PlanTemplate["budget"];
+}
+const toTemplate = (r: TemplateRow): PlanTemplate => ({ id: r.id, name: r.name, description: r.description, isDefault: r.is_default, tasks: r.tasks, budget: r.budget });
+const TEMPLATE_COLUMNS = "id, name, description, is_default, tasks, budget";
+
+export async function listTemplates(sb: Sb): Promise<PlanTemplate[]> {
+  const { data, error } = await sb.from("plan_templates").select(TEMPLATE_COLUMNS).order("is_default", { ascending: false }).order("created_at");
+  if (error) fail("テンプレートの取得", error);
+  return (data as TemplateRow[]).map(toTemplate);
+}
+
+/** テンプレートを取る。id がなければ既定、DB に1つもなければ標準テンプレート */
+export async function getTemplate(sb: Sb, id?: string | null): Promise<PlanTemplate> {
+  let q = sb.from("plan_templates").select(TEMPLATE_COLUMNS);
+  q = id ? q.eq("id", id) : q.eq("is_default", true);
+  const { data, error } = await q.maybeSingle();
+  if (error) fail("テンプレートの取得", error);
+  if (data) return toTemplate(data as TemplateRow);
+  if (id) throw new ORPCError("NOT_FOUND", { message: "テンプレートが見つかりません" });
+  return { id: "standard", isDefault: true, ...STANDARD_TEMPLATE };
 }

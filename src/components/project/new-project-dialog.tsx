@@ -8,6 +8,7 @@ import type { Artist, Idea, PillarKey } from "@/lib/domain/types";
 import { Modal, useToast } from "@/components/app/overlay";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { TemplateChoices, useTemplates } from "./template-picker";
 
 const TYPES = ["アルバム", "EP", "シングル", "ワンマン", "ツアー", "対バン・イベント"];
 
@@ -40,6 +41,8 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
   const [title, setTitle] = useState(idea?.title ?? "");
   const [targets, setTargets] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
+  const templates = useTemplates();
+  const [templateId, setTemplateId] = useState<string | null>(null);
   if (!artist) return null;
   const pl = artist.plan;
 
@@ -64,8 +67,8 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
           .filter((g) => g.key.endsWith("0"))
           .map((g) => ({ label: g.k.label, now: g.k.now, target: targets[g.key] ?? suggested(g.k.now, g.k.target), unit: g.k.unit, pillar: g.pillar })),
       });
-      if (mode === "template") await client.projects.applyPlan({ projectId: r.id, option: "A", source: "template" });
-      toast(mode === "template" ? "企画を作成し、標準テンプレートから計画を作りました（協議中の下書き）" : "企画を作成しました（協議中の下書き）");
+      if (mode === "template") await client.projects.applyPlan({ projectId: r.id, option: "A", source: "template", templateId: templateId ?? templates?.[0]?.id });
+      toast(mode === "template" ? "企画を作成し、テンプレートから計画を作りました（協議中の下書き）" : "企画を作成しました（協議中の下書き）");
       onClose();
       router.push(`/dashboard/projects/${r.id}`);
       router.refresh();
@@ -184,7 +187,7 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
       {page === 3 && (
         <div>
           <p className="mb-3 text-[13px] text-slate-500">作った企画は「協議」の段階の下書きになり、本人とWSの共同承認で確定します。</p>
-          <div className="grid gap-2.5 sm:grid-cols-2">
+          <div className="grid items-start gap-2.5 sm:grid-cols-2">
             <div className="rounded-xl border border-indigo-200 p-4">
               <b>AIに進め方の案を出してもらう</b>
               <p className="mb-3 mt-1.5 text-[12.5px] text-slate-500">目標と過去の実績から2〜3案を比べ、選んだ案をタスクにする</p>
@@ -194,7 +197,10 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
             </div>
             <div className="rounded-xl border p-4">
               <b>テンプレートから作る</b>
-              <p className="mb-3 mt-1.5 text-[12.5px] text-slate-500">選んだ種類（作品・ライブ）の標準の流れから、日程・担当・予算・タスクを作る</p>
+              <p className="mb-3 mt-1.5 text-[12.5px] text-slate-500">テンプレートの流れで、日程・担当・予算・タスクを作る</p>
+              <div className="mb-3 max-h-56 overflow-auto">
+                <TemplateChoices list={templates} value={templateId} onChange={setTemplateId} />
+              </div>
               <Button size="sm" variant="outline" disabled={saving} onClick={() => finish("template")}>
                 作成する
               </Button>

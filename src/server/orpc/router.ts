@@ -5,6 +5,7 @@ import { healthRouter } from "./routers/health";
 import { libraryRouter } from "./routers/library";
 import { meRouter } from "./routers/me";
 import { projectsRouter } from "./routers/projects";
+import { templatesRouter } from "./routers/templates";
 
 /**
  * ルーターの追加例:
@@ -19,6 +20,7 @@ export const router = {
   approvals: approvalsRouter,
   library: libraryRouter,
   ai: aiRouter,
+  templates: templatesRouter,
 };
 
 export type AppRouter = typeof router;
