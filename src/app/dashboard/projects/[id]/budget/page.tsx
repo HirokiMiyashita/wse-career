@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { budgetSum, yen } from "@/lib/domain/calc";
+import { api } from "@/lib/orpc/server";
 import { getProjectOr404 } from "@/server/queries";
 import { Note } from "@/components/app/ui";
 import { NoPlan } from "@/components/project/no-plan";
@@ -6,8 +8,16 @@ import { BudgetTable } from "@/components/project/budget-table";
 
 export default async function BudgetPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { project: p } = await getProjectOr404(id);
+  const [{ project: p }, projects, artists] = await Promise.all([getProjectOr404(id), api.projects.list(), api.artists.list()]);
   if (!p.budget.length) return <NoPlan projectId={p.id} />;
+  // ほかの企画で記録した内訳のうち、この企画と同じ費目のもの（次に予算を組むときの参考）
+  const cats = new Set(p.budget.map((b) => b.category));
+  const artistName = new Map(artists.map((a) => [a.id, a.name]));
+  const past = projects
+    .filter((x) => x.id !== p.id)
+    .flatMap((x) => x.budget.filter((b) => b.breakdown && cats.has(b.category)).map((b) => ({ project: x, line: b, bd: b.breakdown! })))
+    .sort((a, b) => b.bd.recordedAt.localeCompare(a.bd.recordedAt))
+    .slice(0, 8);
   const total = budgetSum(p, "plan");
   const committed = budgetSum(p, "committed");
   const paid = budgetSum(p, "paid");
@@ -44,8 +54,44 @@ export default async function BudgetPage({ params }: { params: Promise<{ id: str
             </Note>
           </section>
           <section className="rounded-xl border bg-card p-5 shadow-xs">
-            <b>このツールで扱わないこと</b>
-            <div className="mt-1.5 text-[12.5px] text-slate-500">請求書の発行・入金確認・精算は扱いません。発注したら「発注済み・見込」に、支払いが済んだら経理担当から共有された金額を「支払済み」に入力します（表の数字をクリックして編集）。WSは月に1回、収支の状況を確認します。</div>
+            <b>内訳の記録（振り返り用）</b>
+            <div className="mt-1.5 text-[12.5px] leading-relaxed text-slate-500">
+              納品後に届いた明細書・請求書を、項目の「明細を読み込む」から入れると、AIが内訳（内容・依頼先・金額）を読み取ります。確認して保存すると、項目の「▸ 内訳」で開いて見られます。予算の金額は変わりません。
+              <br />
+              請求書の発行・入金確認・精算は扱いません。発注したら「発注済み・見込」に、支払いが済んだら経理担当から共有された金額を「支払済み」に入力します（表の数字をクリックして編集）。WSは月に1回、収支の状況を確認します。
+            </div>
+          </section>
+          <section className="rounded-xl border bg-card p-5 shadow-xs">
+            <b>ほかの企画の内訳（同じ費目）</b>
+            {past.length ? (
+              <div className="mt-2 space-y-3">
+                {past.map(({ project: x, line, bd }) => (
+                  <div key={`${x.id}-${line.item}`} className="border-t border-slate-100 pt-2.5 first:border-t-0 first:pt-0">
+                    <Link href={`/dashboard/projects/${x.id}/budget`} className="text-[12.5px] font-semibold hover:text-primary">
+                      {artistName.get(x.artistId) ?? ""}・{x.title}
+                    </Link>
+                    <div className="text-[11.5px] text-muted-foreground">
+                      {line.category}・{line.item}
+                      {bd.issuer && `（${bd.issuer}）`} 計 {yen(bd.items.reduce((s, i) => s + i.amount, 0))}
+                    </div>
+                    <ul className="mt-1 space-y-0.5 text-[12px] text-slate-600">
+                      {bd.items.slice(0, 6).map((i, j) => (
+                        <li key={j} className="flex justify-between gap-2">
+                          <span className="min-w-0 truncate">
+                            {i.label}
+                            {i.vendor && <span className="text-slate-400">／{i.vendor}</span>}
+                          </span>
+                          <span className="shrink-0">{yen(i.amount)}</span>
+                        </li>
+                      ))}
+                      {bd.items.length > 6 && <li className="text-slate-400">ほか{bd.items.length - 6}件</li>}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-1.5 text-[12.5px] text-slate-500">まだありません。ほかの企画で内訳を記録すると、同じ費目のものがここに出ます（どこに・誰に・いくらかかったかの参考に）。</div>
+            )}
           </section>
         </div>
       </div>

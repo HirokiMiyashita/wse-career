@@ -65,6 +65,29 @@ export interface CareerPlan {
   status: "下書き" | "確定";
   scope: Record<string, ScopeLevel> | null;
   memo?: { want: string; worry: string };
+  /** 何のために音楽をやっているか（目指す姿と並ぶ、もう一つの目標。インタビューから導き出す） */
+  purpose?: string;
+  /** 取り込んだインタビューの要約 */
+  interview?: Interview;
+  /** ポートフォリオ：アーティストとしての核をまとめたもの（自社のブランディングにも使う） */
+  portfolio?: Portfolio;
+}
+export interface Interview {
+  summary: string;
+  /** 取り込んだファイル名（貼り付けたときは「貼り付け」） */
+  source: string;
+  recordedAt: string;
+}
+export interface Portfolio {
+  /** アーティストとしての核（どんな魂・意義を持って音楽をやっているか） */
+  core: string;
+  /** なりたい人間像・アーティスト像 */
+  persona: string;
+  /** 大切にしていること */
+  values: string[];
+  /** 計画の基盤になるキーワード */
+  keywords: string[];
+  updatedAt: string;
 }
 export interface Artist {
   id: string;
@@ -132,6 +155,26 @@ export interface BudgetLine {
   plan: number | null;
   committed: number | null;
   paid: number | null;
+  /** 内訳（納品後の明細・請求書から作る。振り返りと、次に予算を組むときの参考に使う） */
+  breakdown?: BudgetBreakdown;
+}
+export interface BreakdownItem {
+  /** 内容（例：ロケ地使用料、ディレクター費） */
+  label: string;
+  /** 依頼先・担当者（分からなければ空） */
+  vendor: string;
+  amount: number;
+  note: string;
+}
+export interface BudgetBreakdown {
+  items: BreakdownItem[];
+  /** 発行元（制作会社など） */
+  issuer: string;
+  /** 明細書・請求書の合計（読み取れたとき） */
+  total: number | null;
+  /** 読み込んだファイル名（手入力のときは空） */
+  source: string;
+  recordedAt: string;
 }
 export interface Change {
   id: string;

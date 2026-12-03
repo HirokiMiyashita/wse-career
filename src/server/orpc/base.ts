@@ -16,3 +16,12 @@ export const authedProcedure = publicProcedure.use(async ({ context, next }) => 
 
   return next({ context: { user } });
 });
+
+/** 従業員だけが使えるプロシージャ（AIの読み取りなど、費用がかかる処理に使う） */
+export const employeeProcedure = authedProcedure.use(async ({ context, next }) => {
+  const { data } = await context.supabase.from("members").select("kind, status").eq("id", context.user.id).maybeSingle();
+  if (data?.kind !== "employee" || data.status === "disabled") {
+    throw new ORPCError("FORBIDDEN", { message: "この操作は従業員だけが使えます" });
+  }
+  return next();
+});

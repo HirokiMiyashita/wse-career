@@ -97,6 +97,12 @@ export default async function MePage() {
     <>
       {/* ゴール */}
       <section className="rounded-2xl bg-linear-to-br from-indigo-600 to-indigo-800 p-5 text-white shadow-md">
+        {pl.purpose && (
+          <div className="mb-4 border-b border-white/15 pb-4">
+            <div className="text-[12px] font-semibold text-indigo-200">何のために音楽をやっているか</div>
+            <div className="mt-1.5 text-[17px] font-bold leading-snug">{pl.purpose}</div>
+          </div>
+        )}
         <div className="text-[12px] font-semibold text-indigo-200">{pl.horizon}に目指す姿</div>
         <div className="mt-1.5 text-[19px] font-bold leading-snug">{pl.vision}</div>
         {step && (

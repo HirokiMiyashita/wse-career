@@ -11,6 +11,7 @@ import { useToast } from "@/components/app/overlay";
 import { Chip, Field } from "@/components/project/new-project-dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { InterviewImport, type InterviewResult } from "./interview-import";
 
 const STEPS = ["基本情報", "現在地", "目指す姿", "柱と指標", "ステップ", "最初の企画と確定"];
 interface KpiDraft {
@@ -39,6 +40,10 @@ interface Form {
   scope: Record<string, ScopeLevel>;
   now: { listeners: string; live: string; works: string; releases: string; money: string };
   memo: { want: string; worry: string };
+  /** 何のために音楽をやっているか */
+  purpose: string;
+  interview: { summary: string; source: string } | null;
+  portfolio: { core: string; persona: string; values: string[]; keywords: string[] } | null;
   years: number;
   vision: string;
   visionIdeas: string[] | null;
@@ -55,6 +60,9 @@ const initial = (): Form => ({
   scope: defaultScope(),
   now: { listeners: "", live: "", works: "", releases: "", money: "" },
   memo: { want: "", worry: "" },
+  purpose: "",
+  interview: null,
+  portfolio: null,
   years: 3,
   vision: "",
   visionIdeas: null,
@@ -141,6 +149,21 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
     toast("サンプルを入力しました");
   }
 
+  /** インタビューの読み取り結果を、空いている欄に入れる（入力済みの欄は残す） */
+  function applyInterview(r: InterviewResult) {
+    setF((x) => ({
+      ...x,
+      role: x.role || r.role,
+      base: x.base || r.base,
+      memo: { want: x.memo.want || r.want, worry: x.memo.worry || r.worry },
+      purpose: r.purpose,
+      visionIdeas: r.visionIdeas.length ? r.visionIdeas : x.visionIdeas,
+      interview: { summary: r.summary, source: r.source },
+      portfolio: { core: r.core, persona: r.persona, values: r.values, keywords: r.keywords },
+    }));
+    toast("インタビューから下書きを作りました。各ステップで確認・修正してください");
+  }
+
   function aiVision() {
     const base = f.base || "地元";
     const role = (f.role || "アーティスト").split("／")[0];
@@ -222,6 +245,9 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
         base: f.base,
         scope: f.scope,
         memo: f.memo,
+        purpose: f.purpose,
+        interview: f.interview,
+        portfolio: f.portfolio,
         years: f.years,
         vision: f.vision,
         pillars: f.pillars.map((p) => ({ id: p.id, name: p.name, goal: p.goal, kpis: p.kpis.map((k) => ({ label: k.label, base: k.base, now: k.now, target: k.target === "" ? k.now + 1 : num(k.target), unit: k.unit })) })),
@@ -275,6 +301,29 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
 
         {step === 0 && (
           <>
+            <section className={cn(card, "mb-4 border-indigo-200 bg-indigo-50/40")}>
+              <b>インタビューから下書きを作る</b>
+              <div className="mb-3 text-[12.5px] text-slate-500">
+                本人へのインタビューを入れると、AIが要約して「何のために音楽をやっているか」・ヒアリングメモ・目指す姿の案・ポートフォリオの下書きを作ります。あとは各ステップで確認して直すだけです（インタビューがなければ、このまま下の欄から入力できます）。
+              </div>
+              {f.interview ? (
+                <div className="space-y-2 text-[13px]">
+                  <div>
+                    <span className="text-xs font-semibold text-muted-foreground">何のために音楽をやっているか</span>
+                    <div className="font-semibold">{f.purpose || "（読み取れませんでした）"}</div>
+                  </div>
+                  <div>
+                    <span className="text-xs font-semibold text-muted-foreground">インタビューの要約（{f.interview.source}）</span>
+                    <div className="whitespace-pre-wrap leading-relaxed text-slate-600">{f.interview.summary}</div>
+                  </div>
+                  <Button variant="outline" size="sm" onClick={() => set({ interview: null, portfolio: null })}>
+                    別のインタビューを読み込む
+                  </Button>
+                </div>
+              ) : (
+                <InterviewImport artistName={f.name} years={f.years} onRead={applyInterview} />
+              )}
+            </section>
             <div className={cn(card, "grid gap-3 sm:grid-cols-3")}>
               <Field label="アーティスト名" hint={f.name ? undefined : "必須"}>
                 <input className={input(error?.field === "name")} value={f.name} placeholder="例：RIKU" onChange={(e) => set({ name: e.target.value })} />
@@ -400,6 +449,15 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
                   ))}
                 </div>
               </Field>
+              <Field label="何のために音楽をやっているか（もう一つの目標）">
+                <textarea
+                  className={ta()}
+                  rows={2}
+                  value={f.purpose}
+                  placeholder="例：自分の音楽で、地元の後輩に「ここからでも行ける」と見せたい"
+                  onChange={(e) => set({ purpose: e.target.value })}
+                />
+              </Field>
               <Field label={`${horizonYear}年末に目指す姿`} hint={f.vision ? undefined : "必須"}>
                 <textarea
                   className={cn(ta(error?.field === "vision"), "text-base font-semibold")}
@@ -429,7 +487,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
               )}
             </div>
             <Note tone="primary" className="mt-3">
-              目指す姿は「売上」ではなく、本人がどんなアーティストになっているかを書きます。数値の目標は次の「柱と指標」で決めます。
+              目指す姿は「売上」ではなく、本人がどんなアーティストになっているかを書きます。「何のために音楽をやっているか」は、食べていけるかどうかに関係なく、この音楽を通して何がしたいかです。数値の目標は次の「柱と指標」で決めます。
             </Note>
           </>
         )}
@@ -551,6 +609,14 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
                 <div className="text-[11.5px] text-muted-foreground">{[f.role, f.base].filter(Boolean).join(" ・ ")}</div>
               </div>
               <Note tone="primary" className="my-3">
+                {f.purpose && (
+                  <>
+                    <b className="text-xs">何のために音楽をやっているか</b>
+                    <br />
+                    {f.purpose}
+                    <br />
+                  </>
+                )}
                 <b className="text-xs">{horizonYear}年末に目指す姿</b>
                 <br />
                 {f.vision}

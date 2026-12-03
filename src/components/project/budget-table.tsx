@@ -7,6 +7,7 @@ import type { Project } from "@/lib/domain/types";
 import { Bar, Tag } from "@/components/app/ui";
 import { useAction } from "@/components/app/use-action";
 import { cn } from "@/lib/utils";
+import { BreakdownControls, BreakdownRows } from "./breakdown";
 
 const num = "h-8 w-28 rounded-md border bg-white px-2 text-right text-[12.5px] outline-none focus:border-primary";
 
@@ -18,6 +19,8 @@ export function BudgetTable({ project: p }: { project: Project }) {
   const { run, pending } = useAction();
   const approved = p.phase >= 3;
   const [adding, setAdding] = useState(false);
+  const [openRows, setOpenRows] = useState<Set<number>>(() => new Set());
+  const toggle = (i: number) => setOpenRows((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
   const save = (index: number, patch: Record<string, number | string | null>) =>
     run(
       () => client.projects.updateBudget({ projectId: p.id, index, patch }),
@@ -51,7 +54,7 @@ export function BudgetTable({ project: p }: { project: Project }) {
                 <td />
                 <td className="px-3.5 py-2">{cp ? <Bar value={(cc / cp) * 100} tone={cc > cp ? "ng" : "primary"} /> : null}</td>
               </tr>,
-              ...rows.map(({ b, i }) => (
+              ...rows.flatMap(({ b, i }) => [
                 <tr key={`${i}-${b.item}`} className="border-b border-slate-100">
                   <td className="py-1.5 pl-7 pr-3.5">
                     {b.item} {b.plan === null && <Tag variant="dashed">条件未確定</Tag>}
@@ -60,6 +63,7 @@ export function BudgetTable({ project: p }: { project: Project }) {
                         外す
                       </button>
                     )}
+                    <BreakdownControls projectId={p.id} index={i} line={b} open={openRows.has(i)} onToggle={() => toggle(i)} />
                   </td>
                   {(["plan", "committed", "paid"] as const).map((k) => (
                     <td key={k} className="px-3.5 py-1.5 text-right">
@@ -78,8 +82,9 @@ export function BudgetTable({ project: p }: { project: Project }) {
                     </td>
                   ))}
                   <td />
-                </tr>
-              )),
+                </tr>,
+                <BreakdownRows key={`${i}-${b.item}-bd`} line={b} open={openRows.has(i)} />,
+              ]),
             ];
           })}
         </tbody>

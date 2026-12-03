@@ -5,7 +5,8 @@ import type { Change, Goal, Project } from "@/lib/domain/types";
 import { applyPatch, assessSchedule, findMilestone } from "@/lib/domain/schedule";
 import { buildOptions, generatePlan, projectShape, type OptionKey } from "@/lib/domain/plan-generator";
 import { getBenchmarks, getTemplate, getArtist, getProject, insertApproval, insertKnowledge, insertProject, listProjects, mutateArtist, mutateProject, newId } from "@/server/repo";
-import { authedProcedure } from "../base";
+import { readBreakdown } from "@/server/ai/claude";
+import { authedProcedure, employeeProcedure } from "../base";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const LIVE_TYPES = ["ワンマン", "ツアー", "対バン・イベント", "企画ライブ"];
@@ -225,6 +226,43 @@ export const projectsRouter = {
       }
       return { pending: !!r.change };
     }),
+
+  /** 予算の行の明細書・請求書を AI で読み取り、内訳の案を返す（保存はしない。画面で確認してから saveBreakdown） */
+  readBreakdown: employeeProcedure
+    .input(z.object({ projectId: z.string(), index: z.number().int(), file: z.instanceof(File) }))
+    .handler(async ({ input, context }) => {
+      const p = await getProject(context.supabase, input.projectId);
+      const b = p?.budget[input.index];
+      if (!b) throw new ORPCError("NOT_FOUND", { message: "予算の行が見つかりません" });
+      const draft = await readBreakdown(input.file, b);
+      return { ...draft, source: input.file.name };
+    }),
+
+  /** 予算の行の内訳を保存・削除。振り返りのための記録なので、企画の段階に関係なく変更できる（予算の金額は変えない） */
+  saveBreakdown: authedProcedure
+    .input(
+      z.object({
+        projectId: z.string(),
+        index: z.number().int(),
+        breakdown: z
+          .object({
+            items: z.array(z.object({ label: z.string().min(1, "内容を入れてください"), vendor: z.string(), amount: z.number(), note: z.string() })),
+            issuer: z.string(),
+            total: z.number().nullable(),
+            source: z.string(),
+          })
+          .nullable(),
+      }),
+    )
+    .handler(({ input, context }) =>
+      mutateProject(context.supabase, input.projectId, (p) => {
+        const b = p.budget[input.index];
+        if (!b) throw new ORPCError("NOT_FOUND", { message: "予算の行が見つかりません" });
+        if (!input.breakdown || !input.breakdown.items.length) delete b.breakdown;
+        else b.breakdown = { ...input.breakdown, recordedAt: today() };
+        return { ok: true };
+      }),
+    ),
 
   /** 企画の目標と収支の前提を編集。共同承認のあとは方針の変更として判断待ちにし、承認で反映 */
   updateGoals: authedProcedure

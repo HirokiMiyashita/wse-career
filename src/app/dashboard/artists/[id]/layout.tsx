@@ -27,6 +27,7 @@ export default async function ArtistLayout({ children, params }: { children: Rea
       <TabsNav
         items={[
           { href: base, label: "キャリアプラン", exact: true },
+          { href: `${base}/portfolio`, label: "ポートフォリオ" },
           { href: `${base}/review`, label: "レビュー", badge: rv <= 21 ? md(artist.plan.nextReview) : undefined },
           { href: `${base}/songs`, label: "楽曲" },
           { href: `${base}/deals`, label: "案件" },

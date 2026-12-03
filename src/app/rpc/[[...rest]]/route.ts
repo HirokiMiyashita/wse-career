@@ -26,3 +26,6 @@ export const POST = handleRequest;
 export const PUT = handleRequest;
 export const PATCH = handleRequest;
 export const DELETE = handleRequest;
+
+/** AI の読み取り（明細書・インタビュー）は 1 分ほどかかることがあるため、関数の実行時間を長めにとる */
+export const maxDuration = 120;

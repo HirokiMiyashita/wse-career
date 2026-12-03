@@ -29,6 +29,19 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
       {pl.status === "下書き" && planApproval && <DraftBanner approval={planApproval} reviewDate={pl.nextReview} />}
       <AccessCard artistId={id} artistName={artist.name} access={access} origin={origin} />
       <section className="rounded-xl border bg-linear-to-b from-white to-indigo-50/40 p-5 shadow-xs">
+        {pl.purpose ? (
+          <div className="mb-4 border-b border-indigo-100 pb-4">
+            <div className="text-[12.5px] font-bold text-accent-foreground">何のために音楽をやっているか</div>
+            <div className="mt-1.5 text-[19px] font-bold leading-normal tracking-tight">{pl.purpose}</div>
+          </div>
+        ) : (
+          <div className="mb-3 text-[12.5px] text-slate-500">
+            「何のために音楽をやっているか」がまだありません。
+            <Link href={`/dashboard/artists/${id}/portfolio`} className="ml-1 font-semibold text-primary">
+              ポートフォリオでインタビューから作る
+            </Link>
+          </div>
+        )}
         <div className="text-[12.5px] font-bold text-accent-foreground">{pl.horizon}に目指す姿</div>
         <div className="mt-1.5 text-[22px] font-bold leading-normal tracking-tight">{pl.vision}</div>
       </section>

@@ -4,10 +4,14 @@ import { addDays, today } from "@/lib/domain/calc";
 import { ARTIST_COLORS } from "@/lib/domain/constants";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
-import { authedProcedure } from "../base";
+import { readInterview } from "@/server/ai/claude";
+import { authedProcedure, employeeProcedure } from "../base";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const scopeLevel = z.enum(["提供", "個別協議", "担当外"]);
+const interviewSchema = z.object({ summary: z.string(), source: z.string() });
+const portfolioSchema = z.object({ core: z.string(), persona: z.string(), values: z.array(z.string()), keywords: z.array(z.string()) });
+const clean = (xs: string[]) => xs.map((x) => x.trim()).filter(Boolean);
 
 export const artistsRouter = {
   list: authedProcedure.handler(({ context }) => listArtists(context.supabase)),
@@ -36,6 +40,9 @@ export const artistsRouter = {
         steps: z.array(z.object({ label: z.string(), text: z.string(), focus: z.array(pillarKey) })).min(1),
         firstProject: z.object({ make: z.boolean(), title: z.string(), types: z.array(z.string()) }),
         reviewDate: z.string(),
+        purpose: z.string().optional(),
+        interview: interviewSchema.nullable().optional(),
+        portfolio: portfolioSchema.nullable().optional(),
       }),
     )
     .handler(async ({ input, context }) => {
@@ -60,6 +67,9 @@ export const artistsRouter = {
           status: "下書き",
           scope: input.scope,
           memo: input.memo,
+          ...(input.purpose?.trim() ? { purpose: input.purpose.trim() } : {}),
+          ...(input.interview ? { interview: { ...input.interview, recordedAt: today() } } : {}),
+          ...(input.portfolio ? { portfolio: { ...input.portfolio, values: clean(input.portfolio.values), keywords: clean(input.portfolio.keywords), updatedAt: today() } } : {}),
         },
       };
       await insertArtist(sb, artist);
@@ -106,6 +116,32 @@ export const artistsRouter = {
       });
       return { id, projectId };
     }),
+
+  /** インタビュー（貼り付けた文章・PDF・テキストファイル）を AI で読み、プランとポートフォリオの下書きを返す（保存はしない） */
+  readInterview: employeeProcedure
+    .input(z.object({ text: z.string().optional(), file: z.instanceof(File).optional(), artistName: z.string().optional(), years: z.number().int().optional() }))
+    .handler(async ({ input }) => {
+      const horizon = input.years ? `${Number(today().slice(0, 4)) + input.years}年末` : undefined;
+      const draft = await readInterview({ text: input.text, file: input.file, artistName: input.artistName, horizon });
+      return { ...draft, source: input.file?.name ?? "貼り付け" };
+    }),
+
+  /**
+   * 何のために音楽をやっているか・ポートフォリオ・インタビューの要約を保存する。
+   * 本人の考えをまとめたもので、計画（目指す姿・柱・ステップ）ではないため、合意は取り直さない。
+   */
+  savePortfolio: authedProcedure
+    .input(z.object({ artistId: z.string(), purpose: z.string(), portfolio: portfolioSchema, interview: interviewSchema.nullable().optional() }))
+    .handler(({ input, context }) =>
+      mutateArtist(context.supabase, input.artistId, (a) => {
+        const purpose = input.purpose.trim();
+        if (purpose) a.plan.purpose = purpose;
+        else delete a.plan.purpose;
+        a.plan.portfolio = { core: input.portfolio.core.trim(), persona: input.portfolio.persona.trim(), values: clean(input.portfolio.values), keywords: clean(input.portfolio.keywords), updatedAt: today() };
+        if (input.interview) a.plan.interview = { ...input.interview, recordedAt: today() };
+        return { ok: true };
+      }),
+    ),
 
   /** キャリアレビューを記録 */
   addReview: authedProcedure
