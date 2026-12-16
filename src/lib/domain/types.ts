@@ -4,6 +4,7 @@
  * の流れをそのまま型にしている。Supabase のテーブルに移すときもこの形を基準にする。
  */
 
+import type { LatestNumbers, Release, TrackStat } from "./chartmetric";
 import type { ListenersPath } from "./growth";
 
 export type PersonKind = "ws" | "artist" | "ext" | "tbd" | "joint" | "none";
@@ -83,6 +84,12 @@ export interface CareerPlan {
     name: string;
     /** Spotify の再生数を合計した曲数と、全曲の累計再生数に占める割合（%） */
     streams?: { tracks: number; share: number };
+    /** 最後に取り込んだときの値（柱の「いま」には、人が確認してから反映する） */
+    latest?: LatestNumbers;
+    /** 直近の作品（新しい順） */
+    releases?: Release[];
+    /** 主な曲の再生数 */
+    tracks?: TrackStat[];
   };
   /** 月間リスナーの目標までの道のり（似たアーティストの伸び方から出した候補のうち、人が選んだもの） */
   listenersPath?: ListenersPath;

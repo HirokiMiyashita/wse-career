@@ -1,9 +1,11 @@
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, fmt, isImportantChange, today, setKpiNow } from "@/lib/domain/calc";
+import { effectText, projectEffects } from "@/lib/domain/chartmetric";
 import type { Change, Goal, Project } from "@/lib/domain/types";
+import { loadTrends } from "@/server/metrics";
 import { applyPatch, assessSchedule, findMilestone } from "@/lib/domain/schedule";
-import { buildOptions, generatePlan, optionFromDraft, projectShape, type OptionKey } from "@/lib/domain/plan-generator";
+import { buildOptions, ensureLiveGoal, generatePlan, optionFromDraft, projectShape, type OptionKey } from "@/lib/domain/plan-generator";
 import { getBenchmarks, getTemplate, getArtist, getProject, insertApproval, insertKnowledge, insertProject, listProjects, mutateArtist, mutateProject, newId } from "@/server/repo";
 import { readBreakdown } from "@/server/ai/claude";
 import { authedProcedure, employeeProcedure } from "../base";
@@ -425,10 +427,12 @@ export const projectsRouter = {
       const artist = await getArtist(sb, current.artistId);
       if (current.phase >= 2) throw new ORPCError("BAD_REQUEST", { message: "共同承認に進んだ企画の計画は置き換えられません。「変更を記録」から行ってください" });
       if (input.source === "ai" && !input.draft) throw new ORPCError("BAD_REQUEST", { message: "AIの案が見つかりません。もう一度「進め方の案」を出してください" });
+      ensureLiveGoal(current, artist);
       const bm = await getBenchmarks(sb);
       const o = input.source === "ai" && input.draft ? optionFromDraft(input.option, input.draft, current, artist, now, bm) : buildOptions(current, artist, now, bm).find((x) => x.key === (input.option as OptionKey))!;
       const tpl = await getTemplate(sb, input.templateId && input.templateId !== "standard" ? input.templateId : null);
       await mutateProject(sb, input.projectId, (p) => {
+        ensureLiveGoal(p, artist);
         const g = generatePlan(o, p, now, tpl);
         const { listenersGoal, liveGoal } = projectShape(p);
         const end = g.milestones[g.milestones.length - 1]?.date ?? addDays(now, 90);
@@ -470,6 +474,7 @@ export const projectsRouter = {
   /** 企画の段階を進める。協議 → 共同承認 は判断待ちを作り、本人＋WSの確認がそろうと実行中になる */
   advancePhase: authedProcedure.input(z.object({ projectId: z.string() })).handler(async ({ input, context }) => {
     const sb = context.supabase;
+    const artist = await getArtist(sb, (await getProject(sb, input.projectId)).artistId);
     const r = await mutateProject(sb, input.projectId, (p) => {
       if (p.phase === 0) {
         p.phase = 1;
@@ -477,6 +482,8 @@ export const projectsRouter = {
       }
       if (p.phase === 1) {
         if (!p.tasks.length) throw new ORPCError("BAD_REQUEST", { message: "先に計画（日程・担当・予算・タスク）を作ってください" });
+        // 目標は共同承認で決めるので、足りないものはその前に補う
+        ensureLiveGoal(p, artist);
         p.phase = 2;
         return { phase: 2, approval: true, p };
       }
@@ -520,6 +527,8 @@ export const projectsRouter = {
       const now = today();
       const project = await getProject(sb, input.projectId);
       if (project.phase < 3) throw new ORPCError("BAD_REQUEST", { message: "実行中・本番後の企画だけ振り返りを記録できます" });
+      const artist = await getArtist(sb, project.artistId);
+      const added = ensureLiveGoal(project, artist);
       const result = (id: string) => input.results.find((x) => x.goalId === id)?.result;
 
       // キャリアプランの柱に反映
@@ -548,8 +557,12 @@ export const projectsRouter = {
         const rel = projectShape(project).releaseName;
         const workKpi = work?.kpis.find((k) => k.unit === "作");
         if (work && workKpi && !workKpi.unset && rel && rel !== "シングル" && !touched.has(`work:${workKpi.label}`)) {
-          careerUpdates.push(`柱「${work.name}」の${workKpi.label}を ${workKpi.now} → ${workKpi.now + 1}${workKpi.unit} に更新`);
-          workKpi.now += 1;
+          // 作品数を Chartmetric で数えているときは、あとから取り込んだ値と二重にならないようにする
+          if (a.plan.chartmetric?.latest?.works != null) careerUpdates.push(`柱「${work.name}」の${workKpi.label}は、「数字」で Chartmetric の値を取り込んで更新`);
+          else {
+            careerUpdates.push(`柱「${work.name}」の${workKpi.label}を ${workKpi.now} → ${workKpi.now + 1}${workKpi.unit} に更新`);
+            workKpi.now += 1;
+          }
         }
         careerUpdates.push(`次のキャリアレビュー（${a.plan.nextReview.replace(/-/g, "/")}）の議題に追加`);
       });
@@ -564,7 +577,10 @@ export const projectsRouter = {
         return { label: g.label, target, result: money ? `${v >= 0 ? "+" : ""}${fmt(v)}円` : `${fmt(v)}${g.unit}`, verdict };
       });
 
+      const trends = artist.plan.chartmetric?.releases?.length ? await loadTrends(sb, artist.id, artist.plan.chartmetric.releases) : null;
+      const effects = trends ? projectEffects(project, trends.effects).filter((e) => !e.readyOn) : [];
       await mutateProject(sb, input.projectId, (p) => {
+        if (added && result(added.id) != null) ensureLiveGoal(p, artist);
         p.review = { recordedAt: now, kpis, good: input.good, issues: input.issues, next: input.next, careerUpdates };
         p.phase = 5;
         p.period = p.period.replace("（予定）", "（完了）");
@@ -577,7 +593,7 @@ export const projectsRouter = {
         artistId: project.artistId,
         title: project.title,
         date: now.slice(0, 7).replace("-", "/"),
-        metrics: kpis.filter((k) => k.result !== "未入力").slice(0, 3).map((k) => [k.label, `${k.result}（目標 ${k.target}）`] as [string, string]),
+        metrics: kpis.filter((k) => k.result !== "未入力").slice(0, 3).map((k) => [k.label, `${k.result}（目標 ${k.target}）`] as [string, string]).concat(effects.map((e): [string, string] => [`「${e.title}」発売前後28日の変化`, effectText(e)])),
         learning: [...input.next].join("／") || "—",
       });
       return { ok: true, careerUpdates };

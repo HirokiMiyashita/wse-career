@@ -4,11 +4,13 @@ import { AccessCard } from "@/components/artist/access-card";
 import { KpiButton } from "@/components/artist/plan-editor";
 import { api } from "@/lib/orpc/server";
 import { buildAgenda } from "@/lib/domain/agenda";
+import { kpiUpdates } from "@/lib/domain/chartmetric";
 import { diffDays, nextMilestone, progress, today, ymd } from "@/lib/domain/calc";
 import { getArtistOr404 } from "@/server/queries";
 import { Button } from "@/components/ui/button";
 import { CareerMap } from "@/components/artist/career-map";
 import { DraftBanner } from "@/components/artist/draft-banner";
+import { KpiUpdates } from "@/components/artist/kpi-updates";
 import { ListenersCard } from "@/components/artist/listeners-card";
 import { ReviewButton } from "@/components/artist/review-dialog";
 import { ScopeCard } from "@/components/artist/scope-card";
@@ -48,6 +50,8 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
       </section>
 
       <ListenersCard artistId={id} trend={trends.listeners} />
+
+      <KpiUpdates artistId={id} updates={kpiUpdates(pl)} />
 
       <CareerMap artist={artist} artists={artists} projects={cards} />
 

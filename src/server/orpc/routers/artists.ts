@@ -2,10 +2,11 @@ import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, setKpiNow, today } from "@/lib/domain/calc";
 import { ARTIST_COLORS } from "@/lib/domain/constants";
+import { ensureLiveGoal, projectShape } from "@/lib/domain/plan-generator";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
 import { adviseGrowth, draftSteps, draftVisions, readInterview } from "@/server/ai/claude";
-import { fetchCurrentNumbers, fetchPeers, latestSpotifyListeners, searchChartmetricArtists } from "@/server/chartmetric";
+import { fetchCurrentNumbers, fetchPeers, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, loadTrends, syncMetrics } from "@/server/metrics";
 import { authedProcedure, employeeProcedure } from "../base";
 
@@ -143,6 +144,11 @@ export const artistsRouter = {
           pillars: step.focus,
           why: `${step.label}のステップ「${step.text}」の最初の企画。`,
         };
+        ensureLiveGoal(project, artist);
+        const { liveName, liveGoal, listenersGoal } = projectShape(project);
+        if (liveName) project.goals.push({ id: `G${project.goals.length + 1}`, label: "ライブ単体の収支", now: null, target: 0, unit: "円以上", due: "未定", basis: "チケット＋物販 − 会場・制作・物販原価", pillar: "base" });
+        project.model.capacity = liveGoal?.target ?? 0;
+        project.model.listeners = listenersGoal?.target ?? 0;
         await insertProject(sb, project);
       }
       await insertApproval(sb, {
@@ -256,9 +262,9 @@ export const artistsRouter = {
     .handler(async ({ input, context }) => {
       const changed = await mutateArtist(context.supabase, input.artistId, (a) => {
         const before = a.plan.chartmetric?.id;
+        if (before === input.chartmetric?.id) return false;
         if (input.chartmetric) a.plan.chartmetric = input.chartmetric;
         else delete a.plan.chartmetric;
-        if (before === input.chartmetric?.id) return false;
         delete a.plan.listenersPath; // 前のアーティストと比べて出した案なので残さない
         return true;
       });
@@ -270,18 +276,18 @@ export const artistsRouter = {
   metrics: authedProcedure.input(z.object({ artistId: z.string() })).handler(({ input, context }) => listMetrics(context.supabase, input.artistId)),
 
   /** 月間リスナーと再生数の、日・月・年ごとの推移 */
-  trends: authedProcedure.input(z.object({ artistId: z.string() })).handler(({ input, context }) => loadTrends(context.supabase, input.artistId)),
+  trends: authedProcedure
+    .input(z.object({ artistId: z.string() }))
+    .handler(async ({ input, context }) => loadTrends(context.supabase, input.artistId, (await getArtist(context.supabase, input.artistId)).plan.chartmetric?.releases)),
 
   /** 数字をいま取り込む（定期実行はしないので、更新したいときに押す） */
   syncMetrics: employeeProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => syncMetrics(context.supabase, await getArtist(context.supabase, input.artistId))),
 
-  /** 月間リスナーの最新値を Chartmetric から取る（保存はしない。画面で確認して updateKpis で保存する） */
-  fetchListeners: employeeProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => {
+  /** 月間リスナー・作品数・直近1年の曲数の最新値を Chartmetric から取る（保存はしない。画面で確認して updateKpis で保存する） */
+  fetchLatest: employeeProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => {
     const a = await getArtist(context.supabase, input.artistId);
     if (!a.plan.chartmetric) throw new ORPCError("BAD_REQUEST", { message: "先に Chartmetric のアーティストを選んでください" });
-    const latest = await latestSpotifyListeners(a.plan.chartmetric.id);
-    if (!latest) throw new ORPCError("NOT_FOUND", { message: "Chartmetric に最近30日の月間リスナーがありません" });
-    return latest;
+    return fetchCurrentNumbers(a.plan.chartmetric.id);
   }),
 
   /** プランの見直し：目指す姿・柱・ステップを変える。確定済みのプランは下書きに戻し、本人＋WSの合意を取り直す */

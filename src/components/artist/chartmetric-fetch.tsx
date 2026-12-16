@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { client } from "@/lib/orpc/client";
+import type { LatestNumbers } from "@/lib/domain/chartmetric";
 import type { Artist } from "@/lib/domain/types";
 import { useToast } from "@/components/app/overlay";
 import { Button } from "@/components/ui/button";
@@ -82,11 +83,11 @@ export function ChartmetricSearch({ name, auto, disabled, onPick }: { name: stri
  * Chartmetric のどのアーティストかを選ぶ。
  * onFetch を渡すと、月間リスナーの最新値を取るボタンも出す（保存は「更新する」を押したとき）
  */
-export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch?: (listeners: number) => void }) {
+export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch?: (latest: LatestNumbers) => void }) {
   const router = useRouter();
   const toast = useToast();
   const [linked, setLinked] = useState(artist.plan.chartmetric ?? null);
-  const [fetched, setFetched] = useState<{ value: number; date: string } | null>(null);
+  const [fetched, setFetched] = useState<LatestNumbers | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function run(fn: () => Promise<void>) {
@@ -108,9 +109,9 @@ export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch?
     });
   const fetchLatest = () =>
     run(async () => {
-      const r = await client.artists.fetchListeners({ artistId: artist.id });
+      const r = await client.artists.fetchLatest({ artistId: artist.id });
       setFetched(r);
-      onFetch?.(r.value);
+      onFetch?.(r);
     });
 
   return (
@@ -137,7 +138,14 @@ export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch?
       )}
       {fetched && (
         <p className="mt-2 text-muted-foreground">
-          月間リスナー（Spotify・{fetched.date} 時点）：<b className="text-foreground">{people(fetched.value)}</b>。下の欄に入れました。確認して「更新する」を押すと保存します。
+          {fetched.listeners ? (
+            <>
+              月間リスナー（Spotify・{fetched.listeners.date} 時点）<b className="text-foreground">{people(fetched.listeners.value)}</b>
+            </>
+          ) : (
+            "月間リスナーは最近30日の値がありません"
+          )}
+          、EP・アルバム <b className="text-foreground">{fetched.works === null ? "不明" : `${fetched.works}作`}</b>、直近1年のリリース <b className="text-foreground">{fetched.releases}曲</b>。対応する指標の欄に入れました。違うところは直して「更新する」を押すと保存します。
         </p>
       )}
     </div>

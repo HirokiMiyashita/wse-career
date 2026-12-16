@@ -1,21 +1,41 @@
 import Link from "next/link";
 import { fmt, ymd } from "@/lib/domain/calc";
+import { chartmetricValue, projectEffects } from "@/lib/domain/chartmetric";
+import { ensureLiveGoal } from "@/lib/domain/plan-generator";
+import { api } from "@/lib/orpc/server";
 import { getProjectOr404 } from "@/server/queries";
 import { Pill } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
+import { ReleaseEffects } from "@/components/artist/release-effects";
 import { ReviewForm } from "@/components/project/review-form";
 
 export default async function ProjectReviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { project: p, artist } = await getProjectOr404(id);
   const r = p.review;
-  if (!r && p.phase >= 3)
+  const effects = p.phase >= 3 && artist.plan.chartmetric?.releases?.length ? projectEffects(p, (await api.artists.trends({ artistId: artist.id })).effects) : [];
+  if (!r && p.phase >= 3) {
+    ensureLiveGoal(p, artist); // 動員の目標がない企画でも、結果を入れられるようにする（記録したときに保存される）
     return (
-      <ReviewForm
-        projectId={p.id}
-        goals={p.goals.map((g) => ({ id: g.id, label: g.label, target: g.target, unit: g.unit, pillarName: g.pillar ? (artist.plan.pillars.find((x) => x.id === g.pillar)?.name ?? null) : null }))}
-      />
+      <>
+        <ReleaseEffects effects={effects} className="mb-4" />
+        <ReviewForm
+          projectId={p.id}
+          goals={p.goals.map((g) => {
+            const v = g.pillar ? chartmetricValue(g, artist.plan.chartmetric) : null;
+            return {
+              id: g.id,
+              label: g.label,
+              target: g.target,
+              unit: g.unit,
+              pillarName: g.pillar ? (artist.plan.pillars.find((x) => x.id === g.pillar)?.name ?? null) : null,
+              initial: v && { value: v.value, note: `Chartmetric の ${ymd(v.date)} 時点の値` },
+            };
+          })}
+        />
+      </>
     );
+  }
   if (!r)
     return (
       <section className="rounded-xl border bg-card p-5 shadow-xs">
@@ -78,6 +98,7 @@ export default async function ProjectReviewPage({ params }: { params: Promise<{ 
             </tbody>
           </table>
         </section>
+        <ReleaseEffects effects={effects} />
         <div className="grid gap-4 md:grid-cols-2">
           {(
             [

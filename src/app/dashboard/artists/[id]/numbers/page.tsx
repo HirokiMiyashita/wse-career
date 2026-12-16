@@ -4,6 +4,9 @@ import { ChartmetricFetch } from "@/components/artist/chartmetric-fetch";
 import { MetricsBoard, SyncButton } from "@/components/artist/metrics-board";
 import { MonthlyTargets } from "@/components/artist/monthly-targets";
 import { TrendBoard } from "@/components/artist/trend-board";
+import { KpiUpdates } from "@/components/artist/kpi-updates";
+import { ReleaseEffects, TrackTable } from "@/components/artist/release-effects";
+import { kpiUpdates } from "@/lib/domain/chartmetric";
 import { targetBuckets } from "@/lib/domain/trends";
 import { isListenersKpi } from "@/lib/domain/types";
 import { Empty, Panel } from "@/components/app/ui";
@@ -24,9 +27,12 @@ export default async function ArtistNumbersPage({ params }: { params: Promise<{ 
         </div>
         {linked && <SyncButton artistId={id} />}
       </div>
+      <KpiUpdates artistId={id} updates={kpiUpdates(artist.plan)} />
       {hasData ? (
         <>
           <TrendBoard listeners={trends.listeners} plays={trends.plays} targets={path && target !== undefined ? targetBuckets(path, target) : undefined} streams={artist.plan.chartmetric?.streams} />
+          <ReleaseEffects effects={trends.effects} className="mb-4" />
+          <TrackTable tracks={artist.plan.chartmetric?.tracks} />
           <MetricsBoard series={series} />
         </>
       ) : (

@@ -149,6 +149,15 @@ export function dailyPlays(tracks: TrackPlays[]): MetricPoint[] {
     .map(([date, x]) => ({ date, value: Math.round(x.value), estimated: x.estimated > x.value * ESTIMATED_SHARE }));
 }
 
+/** 1曲の直近30日の再生数。end は取れた曲の中でいちばん新しい記録の日で、そこまで記録が続いていない曲は null */
+export function recentPlays(track: TrackPlays, end: string): number | null {
+  const last = track.total.at(-1)?.date;
+  if (!last || diffDays(last, end) > CARRY_DAYS) return null;
+  const days = dailyPlays([track]);
+  const to = days.at(-1)?.date;
+  return to ? days.filter((d) => d.date > addDays(to, -30)).reduce((s, d) => s + d.value, 0) : null;
+}
+
 /** 画面の表記（2026/12/16・2026年12月・2026年） */
 export function bucketLabel(key: string, short = false) {
   const [y, m, d] = key.split("-");

@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { calcModel, diffDays, fmt, formatKpi, formatNow, isLate, pillarProgress, planChecks, progress, today, weekday } from "@/lib/domain/calc";
 import { DEAL_STAGES, PHASES, WS_NAME, type Benchmarks } from "@/lib/domain/constants";
+import { currentAudience, effectText, RELEASE_LABEL, topTracks, type Audience } from "@/lib/domain/chartmetric";
 import { monthlyTargets } from "@/lib/domain/growth";
 import { METRICS, monthly, type MetricSeries } from "@/lib/domain/metrics";
 import { successors } from "@/lib/domain/schedule";
@@ -63,12 +64,17 @@ function artistDetail(a: Artist, series: MetricSeries[], deals: Deal[], trends: 
       "月ごとの再生数（その月に増えた回数）",
       trends.plays.flatMap((p) => (p.trend.month.length ? [`- ${p.label}${p.key === "spotify_daily_streams" && pl.chartmetric?.streams ? `（主な${pl.chartmetric.streams.tracks}曲の合計。全曲ではない）` : ""}：${p.trend.month.slice(-13).map((b) => `${b.key} ${fmt(b.value)}回${b.partial ? "（途中まで）" : ""}`).join("、")}（データがあるのは ${p.trend.last} まで）`] : [])),
     ),
+    section(
+      "リリース前後28日の変化（発売前の28日と発売日からの28日。ほかの活動の影響も含むので、リリースだけの効果とは言い切れない）",
+      trends.effects.filter((e) => !e.readyOn).slice(0, 8).map((e) => `- ${e.date}「${e.title}」（${RELEASE_LABEL[e.type]}）：${effectText(e)}${e.overlaps.length ? `。前後に「${e.overlaps.join("」「")}」も出ている` : ""}`),
+    ),
+    section("主な曲の Spotify 再生数（直近30日の多い順）", topTracks(pl.chartmetric?.tracks).slice(0, 12).map((t) => `- 「${t.title}」${t.released ?? "発売日不明"}：直近30日 ${t.last30 === null ? "不明" : `${fmt(t.last30)}回`}、累計 ${fmt(t.total)}回`)),
     section("最近のレビュー", pl.reviews.slice(0, 3).map((r) => `- ${r.date} ${r.kind}：${r.summary}。決めたこと：${r.decisions.join("、")}`)),
     section("案件", deals.slice(0, 15).map((d) => `- ${d.date}「${d.title}」${DEAL_STAGES[d.stage] ?? ""}・${d.fee}・次：${d.next}${d.sensitive ? "（本人と協議が必要）" : ""}`)),
   ]);
 }
 
-function projectDetail(p: Project, now: string, bm: Benchmarks) {
+function projectDetail(p: Project, now: string, bm: Benchmarks, audience: Audience | null) {
   const m = p.model;
   const c = calcModel(p, bm);
   const late = p.tasks.filter((t) => isLate(t, now));
@@ -82,7 +88,7 @@ function projectDetail(p: Project, now: string, bm: Benchmarks) {
           `- 想定の動員${fmt(c.attendance)}人、満員に必要な転換率${c.required.toFixed(2)}%、売上${fmt(c.revenue)}円、予算${fmt(c.total)}円、差し引き${fmt(c.net)}円`,
         ])
       : "",
-    section("計画チェック", planChecks(p, now, bm).map((x) => `- ${x.text}`)),
+    section("計画チェック", planChecks(p, now, bm, audience).map((x) => `- ${x.text}`)),
     section("主な予定", p.milestones.map((x) => `- ${x.date} ${x.label}`)),
     section("遅れているタスク", late.map((t) => `- 「${t.title}」期限 ${t.due}（${diffDays(t.due, now)}日超過）・${t.status}。影響する仕事：${t.affects || "未設定"}。後ろにつながるタスク：${successors(p, { taskId: t.id }).map((x) => x.title).slice(0, 8).join("、") || "なし"}`)),
     section("タスク", p.tasks.map((t) => `- [${t.status}] ${t.title}（${WS_NAME[t.ws]}、${t.start}〜${t.due}${t.assignee ? "" : "、担当なし"}）`)),
@@ -118,7 +124,12 @@ export async function loadAiData(sb: SupabaseClient, by: { artistId?: string; pr
   const pick = <T,>(open: T | null, all: T[], name: (x: T) => string) => [...new Set([...(open ? [open] : []), ...all.filter((x) => said.includes(norm(name(x))))])].slice(0, DETAIL_MAX);
   const projectsIn = pick(project, projects, (p) => p.title);
   const artistsIn = pick(artist, artists, (a) => a.name);
-  const details = await Promise.all(artistsIn.map(async (a) => artistDetail(a, ...(await Promise.all([listMetrics(sb, a.id), listDeals(sb, a.id), loadTrends(sb, a.id)])), now)));
+  const details = await Promise.all(
+    artistsIn.map(async (a) => {
+      const [series, deals, trends] = await Promise.all([listMetrics(sb, a.id), listDeals(sb, a.id), loadTrends(sb, a.id, a.plan.chartmetric?.releases)]);
+      return { id: a.id, text: artistDetail(a, series, deals, trends, now), audience: currentAudience(a.plan, trends.listeners.month, trends.listeners.last) };
+    }),
+  );
   const pending = approvals.filter((a) => !(a.ws && a.artist)).sort((a, b) => a.due.localeCompare(b.due));
   const text = join([
     `今日：${now}（${weekday(now)}）`,
@@ -128,8 +139,8 @@ export async function loadAiData(sb: SupabaseClient, by: { artistId?: string; pr
     section("社内の目安（仮の目安を含む）", [`- 告知から本番まで ${bm.announceWeeksMin}〜${bm.announceWeeksMax}週`, `- ライブ転換率（動員÷月間リスナー） ${bm.convMin}〜${bm.convMax}%`, `- 物販を買う人の割合 ${bm.merchRateMin}〜${bm.merchRateMax}%`, `- 根拠：${bm.note}`]),
     section("過去の振り返り（ナレッジ）", knowledge.slice(0, 30).map((k) => knowledgeLine(k, artists))),
     "※「詳しく」がないアーティスト・企画は、上の一覧の要約だけを渡しています。細かい数字は「データにない」のではなく、この相談に含まれていないだけです。名前を挙げて質問するか、その画面を開けば答えられます。",
-    ...details,
-    ...projectsIn.map((p) => projectDetail(p, now, bm)),
+    ...details.map((d) => d.text),
+    ...projectsIn.map((p) => projectDetail(p, now, bm, details.find((d) => d.id === p.artistId)?.audience ?? null)),
   ]);
   return { text, artists, projects, artist, project, bm };
 }

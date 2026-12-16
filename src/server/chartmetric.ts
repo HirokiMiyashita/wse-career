@@ -2,9 +2,10 @@ import "server-only";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, today } from "@/lib/domain/calc";
+import type { LatestNumbers, Release, TrackStat } from "@/lib/domain/chartmetric";
 import type { Peer } from "@/lib/domain/growth";
 import { addMonths, type MetricPoint } from "@/lib/domain/metrics";
-import type { TrackPlays } from "@/lib/domain/trends";
+import { recentPlays, type TrackPlays } from "@/lib/domain/trends";
 
 /**
  * Chartmetric の API（アーティストの検索・月間リスナー・作品・似たアーティスト）。
@@ -109,33 +110,41 @@ export async function latestSpotifyListeners(chartmetricId: number) {
 
 const ALBUM_LIMIT = 100;
 const albumsResult = z.object({
-  obj: z.array(z.object({ release_date: z.string().nullish(), album_type: z.string().nullish(), num_track: z.coerce.number().nullish() })).nullable(),
+  obj: z.array(z.object({ name: z.string().nullish(), release_date: z.string().nullish(), album_type: z.string().nullish(), num_track: z.coerce.number().nullish() })).nullable(),
 });
 
+/** リリース前後の変化を見る作品の範囲（月数） */
+const RELEASE_MONTHS = 36;
+const TYPE_RANK: Record<Release["type"], number> = { album: 2, ep: 1, single: 0 };
+
 /**
- * EP・アルバムの数と、直近1年に出した曲数。
+ * EP・アルバムの数、直近1年に出した曲数と、最近の作品の一覧。
  * 同じ作品が配信元ごとに重複して登録されているため、同じ日に出たものは1作として数える。
  */
-async function fetchReleases(chartmetricId: number): Promise<{ works: number | null; releases: number }> {
+export async function fetchReleases(chartmetricId: number): Promise<Pick<LatestNumbers, "works" | "albums" | "releases"> & { list: Release[] }> {
   const { obj } = await get(`/artist/${chartmetricId}/albums?${new URLSearchParams({ isPrimary: "true", limit: String(ALBUM_LIMIT) })}`, albumsResult);
   const albums = obj ?? [];
-  const works = new Set<string>();
+  const byDate = new Map<string, Release>();
   const tracks = new Map<string, number>();
   const since = addMonths(today(), -12);
   albums.forEach((a) => {
     const date = a.release_date?.slice(0, 10);
     if (!date || date > today()) return;
-    if (a.album_type === "album" || a.album_type === "ep") works.add(date);
+    const type = a.album_type === "album" || a.album_type === "ep" ? a.album_type : "single";
+    const known = byDate.get(date);
+    if (!known || TYPE_RANK[type] > TYPE_RANK[known.type]) byDate.set(date, { title: a.name?.trim() || "（名前なし）", date, type });
     if (date >= since) tracks.set(date, Math.max(tracks.get(date) ?? 0, a.num_track ?? 1));
   });
   // 一覧の上限に達したときは、古い作品が漏れて少なく数えるので出さない
-  return { works: albums.length < ALBUM_LIMIT ? works.size : null, releases: [...tracks.values()].reduce((s, n) => s + n, 0) };
+  const list = [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date));
+  const count = (types: Release["type"][]) => (albums.length < ALBUM_LIMIT ? list.filter((r) => types.includes(r.type)).length : null);
+  return { works: count(["album", "ep"]), albums: count(["album"]), releases: [...tracks.values()].reduce((s, n) => s + n, 0), list: list.filter((r) => r.date >= addMonths(today(), -RELEASE_MONTHS)) };
 }
 
-/** プランを作るときの「現在地」に使う数値（2リクエスト） */
-export async function fetchCurrentNumbers(chartmetricId: number) {
-  const [listeners, releases] = await Promise.all([latestSpotifyListeners(chartmetricId), fetchReleases(chartmetricId)]);
-  return { listeners, ...releases };
+/** 「現在地」に使う数値（2リクエスト） */
+export async function fetchCurrentNumbers(chartmetricId: number): Promise<LatestNumbers> {
+  const [listeners, { works, albums, releases }] = await Promise.all([latestSpotifyListeners(chartmetricId), fetchReleases(chartmetricId)]);
+  return { at: today(), listeners: listeners && { value: listeners.value, date: listeners.date }, works, albums, releases };
 }
 
 const PEER_LIMIT = 15;
@@ -178,13 +187,13 @@ const titleKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[(\[]
  * Spotify の再生数。アーティスト全体の合計は API にないため、主な曲の累計の推移を取る（曲の一覧 1〜4 + 最大20リクエスト）。
  * share は、取った曲が全曲の累計に占める割合（%）
  */
-export async function fetchTrackPlays(chartmetricId: number, since: string): Promise<{ tracks: TrackPlays[]; share: number }> {
-  const all: { id: number; title: string; released: string | null; streams: number }[] = [];
+export async function fetchTrackPlays(chartmetricId: number, since: string): Promise<{ tracks: TrackPlays[]; stats: TrackStat[]; share: number }> {
+  const all: { id: number; name: string; title: string; released: string | null; streams: number }[] = [];
   for (let page = 0; page < TRACK_PAGES_MAX; page++) {
     const { obj } = await get(`/artist/${chartmetricId}/tracks?${new URLSearchParams({ limit: String(TRACK_PAGE), offset: String(page * TRACK_PAGE) })}`, tracksResult);
     (obj ?? []).forEach((t) => {
       const streams = t.cm_statistics?.sp_streams ?? 0;
-      if (streams > 0) all.push({ id: t.cm_track, title: titleKey(t.name ?? ""), released: (t.release_dates ?? []).map((d) => d.slice(0, 10)).sort()[0] ?? null, streams });
+      if (streams > 0) all.push({ id: t.cm_track, name: t.name?.trim() || "（名前なし）", title: titleKey(t.name ?? ""), released: (t.release_dates ?? []).map((d) => d.slice(0, 10)).sort()[0] ?? null, streams });
     });
     if ((obj ?? []).length < TRACK_PAGE) break;
   }
@@ -207,5 +216,8 @@ export async function fetchTrackPlays(chartmetricId: number, since: string): Pro
     );
   }
   const sum = (xs: { streams: number }[]) => xs.reduce((s, t) => s + t.streams, 0);
-  return { tracks, share: unique.length ? Math.round((sum(picked) / sum(unique)) * 100) : 0 };
+  // 曲によって最後の記録の日が違うので、取れた中でいちばん新しい日を基準にする
+  const end = tracks.flatMap((t) => t.total.at(-1)?.date ?? []).sort().at(-1);
+  const stats = picked.map((t, i) => ({ id: t.id, title: t.name, released: t.released, total: t.streams, last30: end ? recentPlays(tracks[i], end) : null }));
+  return { tracks, stats, share: unique.length ? Math.round((sum(picked) / sum(unique)) * 100) : 0 };
 }

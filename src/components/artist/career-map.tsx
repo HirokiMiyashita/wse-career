@@ -34,7 +34,7 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
   return (
     <>
       <h2 className="mb-3 mt-7 flex flex-wrap items-baseline gap-2.5 text-base font-bold">
-        {pl.pillars.length}つの柱<small className="text-[12.5px] font-normal text-muted-foreground">ゴールを分解したもの。柱をクリックすると、その柱を進める企画だけが強調されます</small>
+        {pl.pillars.length}つの柱<small className="text-[12.5px] font-normal text-muted-foreground">ゴールを分解したもの。柱をクリックすると、その柱を進める企画だけが強調されます。％は、企画の振り返りか「現在地を更新」で進みます</small>
       </h2>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {pl.pillars.map((p) => {

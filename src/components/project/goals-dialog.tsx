@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
+import { fmt } from "@/lib/domain/calc";
+import type { TrackStat } from "@/lib/domain/chartmetric";
 import type { Goal, PillarKey, PlanModel, Project } from "@/lib/domain/types";
 import { Modal } from "@/components/app/overlay";
 import { Note } from "@/components/app/ui";
@@ -11,19 +13,19 @@ import { Button } from "@/components/ui/button";
 const input = "h-8 rounded-md border bg-white px-2 text-[12.5px] outline-none focus:border-primary";
 
 /** 企画の目標と、収支の前提（想定リスナー・転換率・キャパ・チケット・物販）を編集する */
-export function GoalsButton({ project, pillars }: { project: Project; pillars: { id: PillarKey; name: string }[] }) {
+export function GoalsButton({ project, pillars, topTrack }: { project: Project; pillars: { id: PillarKey; name: string }[]; topTrack?: TrackStat }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
         目標と前提を編集
       </Button>
-      {open && <GoalsDialog project={project} pillars={pillars} onClose={() => setOpen(false)} />}
+      {open && <GoalsDialog project={project} pillars={pillars} topTrack={topTrack} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function GoalsDialog({ project: p, pillars, onClose }: { project: Project; pillars: { id: PillarKey; name: string }[]; onClose: () => void }) {
+function GoalsDialog({ project: p, pillars, topTrack, onClose }: { project: Project; pillars: { id: PillarKey; name: string }[]; topTrack?: TrackStat; onClose: () => void }) {
   const { run, pending } = useAction();
   const [goals, setGoals] = useState<Goal[]>(p.goals);
   const [model, setModel] = useState<PlanModel>(p.model);
@@ -105,6 +107,8 @@ function GoalsDialog({ project: p, pillars, onClose }: { project: Project; pilla
             {m("price", "チケット単価", "円")}
             {m("merchRate", "物販の購買率", "%", "来場者のうち物販を買う割合")}
             {m("merchSpend", "物販の平均購入額", "円")}
+            {m("plays", "作品の再生数", "回", topTrack?.last30 ? `参考：いちばん聴かれている「${topTrack.title}」が直近30日で${fmt(topTrack.last30)}回` : "この企画の作品で見込む再生数")}
+            {m("perPlay", "1再生あたりの収入", "円")}
           </div>
         </div>
       </div>

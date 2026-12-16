@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { api } from "@/lib/orpc/server";
 import { budgetSum, calcModel, diffDays, fmt, isLate, md, nextMilestone, planChecks, today, yen } from "@/lib/domain/calc";
+import { currentAudience, topTracks } from "@/lib/domain/chartmetric";
 import { LEVERS, WORKSTREAMS } from "@/lib/domain/constants";
 import type { Lever, Task } from "@/lib/domain/types";
 import { getProjectOr404 } from "@/server/queries";
@@ -56,11 +57,12 @@ function GoalLevers({ tasks, now, projectId }: { tasks: Task[]; now: string; pro
 export default async function ProjectOverviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const [{ project: p, artist }, approvals, bm, songs] = await Promise.all([getProjectOr404(id), api.approvals.list(), api.library.benchmarks(), api.library.songs({ projectId: id })]);
+  const { listeners } = await api.artists.trends({ artistId: artist.id });
   const now = today();
   const c = calcModel(p, bm);
   const n = nextMilestone(p, now);
   const apv = approvals.filter((a) => a.projectId === p.id && !(a.ws && a.artist));
-  const checks = planChecks(p, now, bm);
+  const checks = planChecks(p, now, bm, currentAudience(artist.plan, listeners.month, listeners.last));
   // 収録候補の楽曲：権利の確認が残っている曲（楽曲タブ）
   const unchecked = songs.filter((s) => s.rights.includes("ng"));
   if (songs.length) checks.push(unchecked.length ? { level: "wa", text: `権利の確認が残っている収録候補が${unchecked.length}曲（${unchecked.slice(0, 3).map((s) => s.title).join("、")}${unchecked.length > 3 ? " ほか" : ""}）` } : { level: "ok", text: `収録候補${songs.length}曲の権利はすべて確認済み` });
@@ -68,7 +70,7 @@ export default async function ProjectOverviewPage({ params }: { params: Promise<
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <div className="grid content-start gap-4">
-        <Panel title="この企画の目標" hint="キャリアのゴールに対して、どこまで進めるか" action={<GoalsButton project={p} pillars={artist.plan.pillars.map((x) => ({ id: x.id, name: x.name }))} />}>
+        <Panel title="この企画の目標" hint="キャリアのゴールに対して、どこまで進めるか" action={<GoalsButton project={p} pillars={artist.plan.pillars.map((x) => ({ id: x.id, name: x.name }))} topTrack={topTracks(artist.plan.chartmetric?.tracks)[0]} />}>
           <div className="px-5 pb-4">
             {p.goals.map((g) => {
               const pillar = g.pillar ? artist.plan.pillars.find((x) => x.id === g.pillar) : null;

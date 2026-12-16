@@ -1,5 +1,5 @@
-import { addDays, diffDays, parseDate, toISO } from "@/lib/domain/calc";
-import type { Artist, BudgetLine, Milestone, Project, Task } from "@/lib/domain/types";
+import { addDays, diffDays, fmt, parseDate, toISO } from "@/lib/domain/calc";
+import { isListenersKpi, type Artist, type BudgetLine, type Goal, type Milestone, type Project, type Task } from "@/lib/domain/types";
 import { DEFAULT_BENCHMARKS, type Benchmarks } from "@/lib/domain/constants";
 import { STANDARD_TEMPLATE, type Anchor, type Condition, type MilestoneRef, type PlanTemplate, type TemplateBudget, type TemplateTask } from "@/lib/domain/template";
 
@@ -34,6 +34,22 @@ const RELEASE_TYPES = ["アルバム", "EP", "シングル"];
 const LIVE_TYPES = ["ワンマン", "ツアー", "対バン・イベント", "企画ライブ"];
 const N = ["①", "②", "③"];
 
+const maxCrowd = (a: Artist) => a.plan.pillars.find((x) => x.id === "live")?.kpis.find((k) => k.unit === "人" && /動員/.test(k.label));
+/**
+ * ワンマン・ツアー・企画ライブなのに動員の目標がない企画に、キャリアプランの柱から目標を補う（p を書き換える）。
+ * 目標がないと、振り返りで動員を記録できず、ライブの柱が進まない。対バンは動員が自分だけのものではないので補わない。
+ */
+export function ensureLiveGoal(p: Project, artist: Artist): Goal | null {
+  const { liveName, liveGoal } = projectShape(p);
+  const kpi = maxCrowd(artist);
+  if (!liveName || liveName === "対バン・イベント" || liveGoal || !kpi) return null;
+  const target = p.model.capacity || Math.round(kpi.now + (kpi.target - kpi.now) / Math.max(1, artist.plan.steps.length - p.step));
+  const no = Math.max(0, ...p.goals.map((g) => Number(g.id.match(/^G(\d+)$/)?.[1] ?? 0))) + 1;
+  const goal: Goal = { id: `G${no}`, label: kpi.label, now: kpi.unset ? null : kpi.now, target, unit: kpi.unit, due: p.milestones.find((m) => m.id === "M-show")?.date ?? "未定", basis: p.model.capacity ? "会場の規模" : "キャリアプランから逆算", pillar: "live" };
+  p.goals.push(goal);
+  return goal;
+}
+
 export function projectShape(p: Project) {
   const releaseName = RELEASE_TYPES.find((t) => p.types.some((x) => x.startsWith(t))) ?? null;
   const liveName = LIVE_TYPES.find((t) => p.types.some((x) => x.startsWith(t))) ?? null;
@@ -65,7 +81,7 @@ export function planStart(now: string) {
 }
 
 /** 案の日程と規模から、計算で分かる注意点 */
-function optionNotes(o: Omit<PlanOption, "risk">, p: Project, bm: Benchmarks) {
+function optionNotes(o: Omit<PlanOption, "risk">, p: Project, artist: Artist, bm: Benchmarks) {
   const record = p.model.record;
   const notes: string[] = [];
   if (o.announce && o.show) {
@@ -76,6 +92,8 @@ function optionNotes(o: Omit<PlanOption, "risk">, p: Project, bm: Benchmarks) {
   if (o.show && o.listenersTarget) {
     const req = (o.capacity / o.listenersTarget) * 100;
     notes.push(`満員に必要な転換率${req.toFixed(2)}%（${record ? `本人実績 ${record}%・` : ""}社内実績 ${bm.convMin}〜${bm.convMax}%）${req > Math.max((record ?? 0) * 1.25, bm.convMax) ? "で、実績を大きく上回る。" : "で、実績の範囲に近い。"}`);
+    const k = artist.plan.pillars.flatMap((x) => x.kpis).find(isListenersKpi);
+    if (k && !k.unset && k.now > 0 && k.now < o.listenersTarget) notes.push(`いまの${fmt(k.now)}人のままなら${((o.capacity / k.now) * 100).toFixed(2)}%が必要。`);
   }
   if (o.mvCount > 1) notes.push("MV2本で費用が増える。");
   return notes.join("");
@@ -91,7 +109,7 @@ export function buildOptions(p: Project, artist: Artist, now: string, bm: Benchm
   const live = liveName ?? "ライブ";
   const isSingle = releaseName === "シングル";
 
-  const make = (o: Omit<PlanOption, "risk">): PlanOption => ({ ...o, risk: optionNotes(o, p, bm) });
+  const make = (o: Omit<PlanOption, "risk">): PlanOption => ({ ...o, risk: optionNotes(o, p, artist, bm) });
 
   // 作品だけ／ライブだけ／両方 で日程の組み方を変える
   if (releaseName && liveName) {
@@ -202,7 +220,7 @@ export function optionFromDraft(key: OptionKey, d: OptionDraft, p: Project, arti
   const last = show ?? release;
   const over = last ? p.goals.filter((g) => /^\d{4}-\d{2}/.test(g.due) && last.slice(0, g.due.length) > g.due) : [];
   const overNote = over.length ? `${show ? "公演" : "発売"}が、目標の期限（${[...new Set(over.map((g) => `${g.label} ${g.due.replace(/-/g, "/")}`))].join("、")}）を過ぎる。` : "";
-  return { ...o, overdue: overNote || undefined, risk: overNote + optionNotes(o, p, bm) + (live && !goal ? "動員の目標が未定のため、200人を基準に仮置きした規模。" : "") };
+  return { ...o, overdue: overNote || undefined, risk: overNote + optionNotes(o, p, artist, bm) + (live && !goal ? "動員の目標が未定のため、200人を基準に仮置きした規模。" : "") };
 }
 
 /** テンプレートの中身（DB の行・標準テンプレートのどちらでも） */

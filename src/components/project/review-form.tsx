@@ -13,6 +13,8 @@ export interface ReviewGoal {
   target: number;
   unit: string;
   pillarName: string | null;
+  /** Chartmetric から取り込んだ値。最初から入れておく */
+  initial: { value: number; note: string } | null;
 }
 
 const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -20,7 +22,7 @@ const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
 /** 振り返りの入力：目標ごとの結果と、うまくいったこと・課題・次に活かすこと */
 export function ReviewForm({ projectId, goals }: { projectId: string; goals: ReviewGoal[] }) {
   const { run, pending } = useAction();
-  const [results, setResults] = useState<Record<string, string>>({});
+  const [results, setResults] = useState<Record<string, string>>(() => Object.fromEntries(goals.flatMap((g) => (g.initial ? [[g.id, String(g.initial.value)]] : []))));
   const [good, setGood] = useState("");
   const [issues, setIssues] = useState("");
   const [next, setNext] = useState("");
@@ -74,6 +76,7 @@ export function ReviewForm({ projectId, goals }: { projectId: string; goals: Rev
                       />
                       <span className="w-6 text-left text-xs text-muted-foreground">{money ? "円" : g.unit}</span>
                     </span>
+                    {g.initial && <span className="mt-1 block text-[11px] text-slate-500">{g.initial.note}</span>}
                   </td>
                 </tr>
               );

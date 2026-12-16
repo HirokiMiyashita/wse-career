@@ -5,6 +5,7 @@ import { useState } from "react";
 import { client } from "@/lib/orpc/client";
 import { isListenersKpi, type Artist, type Kpi, type PillarKey } from "@/lib/domain/types";
 import { GrowthPicker, type PeerSet } from "@/components/artist/growth-picker";
+import { chartmetricValue } from "@/lib/domain/chartmetric";
 import type { ListenersPath } from "@/lib/domain/growth";
 import { ChartmetricFetch } from "@/components/artist/chartmetric-fetch";
 import { Modal } from "@/components/app/overlay";
@@ -26,10 +27,17 @@ export function KpiButton({ artist }: { artist: Artist }) {
   const [open, setOpen] = useState(false);
   const { run, pending } = useAction();
   const rows = artist.plan.pillars.flatMap((p) => p.kpis.map((k) => ({ pillarId: p.id, pillar: p.name, ...k })));
-  const [values, setValues] = useState<Record<string, number | null>>(() => Object.fromEntries(rows.map((r) => [`${r.pillarId}:${r.label}`, r.unset ? null : r.now])));
+  const current = () => Object.fromEntries(rows.map((r) => [`${r.pillarId}:${r.label}`, r.unset ? null : r.now]));
+  const [values, setValues] = useState<Record<string, number | null>>(current);
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
+      <Button
+        variant="outline"
+        onClick={() => {
+          setValues(current());
+          setOpen(true);
+        }}
+      >
         現在地を更新
       </Button>
       {open && (
@@ -54,17 +62,28 @@ export function KpiButton({ artist }: { artist: Artist }) {
             </>
           }
         >
-          {rows.some(isListenersKpi) && (
-            <ChartmetricFetch artist={artist} onFetch={(n) => setValues((v) => ({ ...v, ...Object.fromEntries(rows.filter(isListenersKpi).map((r) => [`${r.pillarId}:${r.label}`, n])) }))} />
-          )}
+          <ChartmetricFetch
+            artist={artist}
+            onFetch={(latest) =>
+              setValues((v) => ({
+                ...v,
+                ...Object.fromEntries(
+                  rows.flatMap((r) => {
+                    const x = chartmetricValue(r, { latest });
+                    return x ? [[`${r.pillarId}:${r.label}`, x.value]] : [];
+                  }),
+                ),
+              }))
+            }
+          />
           <div className="space-y-1.5">
             {rows.map((r) => (
               <label key={`${r.pillarId}:${r.label}`} className="flex items-center gap-2 text-[13px]">
                 <span className="w-16 shrink-0 text-[11.5px] text-muted-foreground">{r.pillar}</span>
                 <span className="min-w-0 flex-1">{r.label}</span>
                 <input type="number" className={cn(small, "w-28 text-right")} value={values[`${r.pillarId}:${r.label}`] ?? ""} placeholder="未入力" onChange={(e) => setValues({ ...values, [`${r.pillarId}:${r.label}`]: e.target.value === "" ? null : Number(e.target.value) })} />
-                <span className="w-10 text-[11.5px] text-muted-foreground">
-                  {r.unit}（目標 {r.target}）
+                <span className="w-32 shrink-0 text-[11.5px] text-muted-foreground">
+                  {r.unit}（目標 {r.target.toLocaleString("ja-JP")}）
                 </span>
               </label>
             ))}

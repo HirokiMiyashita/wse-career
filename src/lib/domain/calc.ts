@@ -1,4 +1,5 @@
 import { DEFAULT_BENCHMARKS, type Benchmarks } from "./constants";
+import type { Audience } from "./chartmetric";
 import type { Change, Kpi, Pillar, Project, Task } from "./types";
 
 /* ---------- 日付（"YYYY-MM-DD" 文字列で扱う） ---------- */
@@ -65,9 +66,19 @@ export function taskInfo(t: Task) {
 }
 
 /* ---------- キャリア ---------- */
-export const kpiProgress = (k: Kpi) => Math.max(0, Math.min(1, (k.now - k.base) / (k.target - k.base || 1)));
-export const pillarProgress = (p: Pillar) =>
-  p.kpis.length ? p.kpis.reduce((s, k) => s + kpiProgress(k), 0) / p.kpis.length : 0;
+/** 起点と目標が同じ（収支 ±0 以上など、いまの状態を保つ目標） */
+const isKeep = (k: Kpi) => k.target === k.base;
+export const kpiProgress = (k: Kpi) => {
+  if (k.unset) return 0;
+  if (isKeep(k)) return k.now >= k.target ? 1 : 0;
+  return Math.max(0, Math.min(1, (k.now - k.base) / (k.target - k.base)));
+};
+/** 指標の平均。保てている「保つ目標」は、進んだように見えてしまうので平均に入れない（下回ったら 0% として入れる） */
+export const pillarProgress = (p: Pillar) => {
+  const moving = p.kpis.filter((k) => !isKeep(k) || kpiProgress(k) === 0);
+  if (!moving.length) return p.kpis.length ? 1 : 0;
+  return moving.reduce((s, k) => s + kpiProgress(k), 0) / moving.length;
+};
 /** 指標の「いま」に実際の値を入れる。初めて分かった値なら、進み具合の起点にもする */
 export function setKpiNow(k: Kpi, value: number) {
   if (k.unset) {
@@ -114,8 +125,8 @@ export function calcModel(p: Project, bm: Benchmarks = DEFAULT_BENCHMARKS) {
   };
 }
 
-/** 計画チェック（概要タブ） */
-export function planChecks(p: Project, now: string, bm: Benchmarks = DEFAULT_BENCHMARKS): { level: "ok" | "wa" | "ng"; text: string }[] {
+/** 計画チェック（概要タブ）。audience を渡すと、いまのリスナー数のままだった場合も確かめる */
+export function planChecks(p: Project, now: string, bm: Benchmarks = DEFAULT_BENCHMARKS, audience: Audience | null = null): { level: "ok" | "wa" | "ng"; text: string }[] {
   const out: { level: "ok" | "wa" | "ng"; text: string }[] = [];
   if (p.tasks.length) {
     const late = p.tasks.filter((t) => isLate(t, now));
@@ -141,9 +152,18 @@ export function planChecks(p: Project, now: string, bm: Benchmarks = DEFAULT_BEN
     const c = calcModel(p, bm);
     out.push({
       level: c.level === "ng" ? "ng" : "ok",
-      text: `満員に必要なライブ転換率 ${c.required.toFixed(2)}%（社内実績 ${bm.convMin}〜${bm.convMax}%：${FEASIBILITY_LABEL[c.level]}）`,
+      text: `満員に必要なライブ転換率 ${c.required.toFixed(2)}%（想定リスナー${fmt(p.model.listeners)}人。社内実績 ${bm.convMin}〜${bm.convMax}%：${FEASIBILITY_LABEL[c.level]}）`,
     });
+    if (audience && audience.value > 0 && audience.value < p.model.listeners && p.phase < 5) {
+      const pct = (p.model.capacity / audience.value) * 100;
+      const level = feasibility(pct, bm);
+      out.push({
+        level: level === "ng" ? "wa" : "ok",
+        text: `いまのリスナー${fmt(audience.value)}人${audience.date ? `（${md(audience.date)}時点）` : ""}のままなら、満員に必要な転換率は${pct.toFixed(2)}%（${FEASIBILITY_LABEL[level]}）`,
+      });
+    }
   }
+  if (audience?.falling && p.phase < 5) out.push({ level: "wa", text: `月間リスナーが${audience.falling.months}か月続けて減っています（${fmt(audience.falling.from)}人 → ${fmt(audience.value)}人）` });
   return out;
 }
 

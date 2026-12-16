@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AiBlock } from "@/lib/domain/ai";
 import { today } from "@/lib/domain/calc";
 import { PEOPLE, WORKSTREAMS } from "@/lib/domain/constants";
-import { optionFromDraft, optionSummary, type OptionKey } from "@/lib/domain/plan-generator";
+import { ensureLiveGoal, optionFromDraft, optionSummary, type OptionKey } from "@/lib/domain/plan-generator";
 import { consult, draftOptions, type ChatTurn } from "@/server/ai/claude";
 import { loadAiData, type AiData } from "@/server/ai/context";
 import { getArtist, getBenchmarks, getProject, getTemplate } from "@/server/repo";
@@ -25,6 +25,7 @@ async function planOptions(sb: Context["supabase"], data: AiData, projectId: str
   const { project: p, artist, bm } = full;
   if (!p || !artist) return [{ type: "text", text: "進め方の案を出す企画を開いてから、もう一度お試しください。" }];
   if (p.phase >= 2) return [{ type: "text", text: `「${p.title}」はすでに共同承認に進んでいます。計画の変更は「変更を記録」から行ってください。` }];
+  ensureLiveGoal(p, artist);
   const now = today();
   const [tpl, r] = await Promise.all([getTemplate(sb), draftOptions({ data: full.text, projectId: p.id, title: p.title, request, history })]);
   const fan = artist.plan.pillars.find((x) => x.id === "fan")?.kpis[0];
@@ -108,6 +109,7 @@ export const aiRouter = {
       const now = today();
       const p = await getProject(context.supabase, input.projectId);
       const [artist, bm, tpl] = await Promise.all([getArtist(context.supabase, p.artistId), getBenchmarks(context.supabase), getTemplate(context.supabase)]);
+      ensureLiveGoal(p, artist);
       const o = optionFromDraft(input.option, input.draft, p, artist, now, bm);
       const s = optionSummary(o, p, now, tpl);
       const kinds: Record<string, string> = { ws: "WS", artist: "本人", ext: "外部", joint: "共同", tbd: "未指定" };
