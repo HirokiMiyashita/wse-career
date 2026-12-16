@@ -8,7 +8,7 @@ import { addMonths, type MetricPoint } from "@/lib/domain/metrics";
 /**
  * Chartmetric の API（アーティストの検索・月間リスナー・作品・似たアーティスト）。
  * 認証は CHARTMETRIC_REFRESH_TOKEN（サーバー専用）。1リクエストごとにクレジットを使うため、
- * 呼ぶのは、従業員が画面でボタンを押したときと、週1回の定期取り込み（src/server/metrics.ts）だけ。
+ * 呼ぶのは、従業員が画面で操作したときだけ（定期実行はしない）。
  */
 
 const BASE = "https://api.chartmetric.com/api";

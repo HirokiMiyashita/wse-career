@@ -269,7 +269,7 @@ export const artistsRouter = {
   /** 数字の推移（取り込み済みの履歴） */
   metrics: authedProcedure.input(z.object({ artistId: z.string() })).handler(({ input, context }) => listMetrics(context.supabase, input.artistId)),
 
-  /** 数字をいま取り込む（ふだんは週1回の自動取り込み） */
+  /** 数字をいま取り込む（定期実行はしないので、更新したいときに押す） */
   syncMetrics: employeeProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => syncMetrics(context.supabase, await getArtist(context.supabase, input.artistId))),
 
   /** 月間リスナーの最新値を Chartmetric から取る（保存はしない。画面で確認して updateKpis で保存する） */
