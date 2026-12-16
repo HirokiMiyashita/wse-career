@@ -129,3 +129,18 @@
     line-break: strict;
   }
 }
+
+/* ポートフォリオのキーワードの帯（同じ並びを2つ置いて半分だけ流す） */
+@keyframes portfolio-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.portfolio-marquee {
+  animation: portfolio-marquee 40s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .portfolio-marquee {
+    animation: none;
+  }
+}

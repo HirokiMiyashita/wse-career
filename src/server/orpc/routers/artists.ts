@@ -2,10 +2,11 @@ import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, setKpiNow, today } from "@/lib/domain/calc";
 import { ARTIST_COLORS } from "@/lib/domain/constants";
+import { isHex } from "@/lib/domain/color";
 import { ensureLiveGoal, projectShape } from "@/lib/domain/plan-generator";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
-import { adviseGrowth, draftSteps, draftVisions, readInterview } from "@/server/ai/claude";
+import { adviseGrowth, designPortfolio, draftSteps, draftVisions, readInterview } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, loadTrends, syncMetrics } from "@/server/metrics";
 import { authedProcedure, employeeProcedure } from "../base";
@@ -14,6 +15,16 @@ const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const scopeLevel = z.enum(["提供", "個別協議", "担当外"]);
 const interviewSchema = z.object({ summary: z.string(), source: z.string() });
 const portfolioSchema = z.object({ core: z.string(), persona: z.string(), values: z.array(z.string()), keywords: z.array(z.string()) });
+const hex = z.string().refine(isHex, "色は #RRGGBB で指定してください");
+const designSchema = z.object({
+  tagline: z.string().trim().min(1).max(40),
+  bg: hex,
+  accent: hex,
+  font: z.enum(["gothic", "mincho", "display"]),
+  hero: z.enum(["glow", "flat", "grid"]),
+  align: z.enum(["left", "center"]),
+  reason: z.string(),
+});
 const pathPoint = z.object({ date: z.iso.date(), value: z.number().nonnegative() });
 const scenarioKey = z.enum(["steady", "standard", "stretch"]);
 const listenersPathSchema = z.object({
@@ -180,17 +191,48 @@ export const artistsRouter = {
    * 本人の考えをまとめたもので、計画（目指す姿・柱・ステップ）ではないため、合意は取り直さない。
    */
   savePortfolio: authedProcedure
-    .input(z.object({ artistId: z.string(), purpose: z.string(), portfolio: portfolioSchema, interview: interviewSchema.nullable().optional() }))
+    .input(z.object({ artistId: z.string(), purpose: z.string(), portfolio: portfolioSchema, tagline: z.string().max(40).optional(), interview: interviewSchema.nullable().optional() }))
     .handler(({ input, context }) =>
       mutateArtist(context.supabase, input.artistId, (a) => {
         const purpose = input.purpose.trim();
         if (purpose) a.plan.purpose = purpose;
         else delete a.plan.purpose;
-        a.plan.portfolio = { core: input.portfolio.core.trim(), persona: input.portfolio.persona.trim(), values: clean(input.portfolio.values), keywords: clean(input.portfolio.keywords), updatedAt: today() };
+        // 見た目は別の操作で決めるので、ここでは引き継ぐ（キャッチコピーだけは手で直せる）
+        const design = a.plan.portfolio?.design;
+        const tagline = input.tagline?.trim();
+        a.plan.portfolio = {
+          core: input.portfolio.core.trim(),
+          persona: input.portfolio.persona.trim(),
+          values: clean(input.portfolio.values),
+          keywords: clean(input.portfolio.keywords),
+          updatedAt: today(),
+          ...(design && { design: tagline ? { ...design, tagline } : design }),
+        };
         if (input.interview) a.plan.interview = { ...input.interview, recordedAt: today() };
         return { ok: true };
       }),
     ),
+
+  /** ポートフォリオの見た目の案を AI に出させる（保存はしない）。previous を渡すと、それとは違う方向の案を出す */
+  designPortfolio: employeeProcedure.input(z.object({ artistId: z.string(), previous: designSchema.optional() })).handler(async ({ input, context }) => {
+    const a = await getArtist(context.supabase, input.artistId);
+    const pf = a.plan.portfolio;
+    if (!pf) throw new ORPCError("BAD_REQUEST", { message: "先にポートフォリオの内容を入れてください" });
+    const d = await designPortfolio({ name: a.name, role: a.role, purpose: a.plan.purpose ?? "", core: pf.core, persona: pf.persona, values: pf.values, keywords: pf.keywords, interview: a.plan.interview?.summary, previous: input.previous });
+    const draft = { ...d, tagline: d.tagline.trim().slice(0, 40), bg: d.bg.trim(), accent: d.accent.trim() };
+    if (!draft.tagline || !isHex(draft.bg) || !isHex(draft.accent)) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "AIの案をうまく受け取れませんでした。もう一度試してください" });
+    return draft;
+  }),
+
+  /** 選んだ見た目を保存する。null で見た目を外して、もとの表示に戻す */
+  saveDesign: employeeProcedure.input(z.object({ artistId: z.string(), design: designSchema.nullable() })).handler(({ input, context }) =>
+    mutateArtist(context.supabase, input.artistId, (a) => {
+      if (!a.plan.portfolio) throw new ORPCError("BAD_REQUEST", { message: "先にポートフォリオの内容を入れてください" });
+      if (input.design) a.plan.portfolio.design = input.design;
+      else delete a.plan.portfolio.design;
+      return { ok: true };
+    }),
+  ),
 
   /** キャリアレビューを記録 */
   addReview: authedProcedure
