@@ -3,14 +3,16 @@ import { getArtistOr404 } from "@/server/queries";
 import { ChartmetricFetch } from "@/components/artist/chartmetric-fetch";
 import { MetricsBoard, SyncButton } from "@/components/artist/metrics-board";
 import { MonthlyTargets } from "@/components/artist/monthly-targets";
+import { TrendBoard } from "@/components/artist/trend-board";
+import { targetBuckets } from "@/lib/domain/trends";
 import { isListenersKpi } from "@/lib/domain/types";
 import { Empty, Panel } from "@/components/app/ui";
 
 export default async function ArtistNumbersPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [artist, series] = await Promise.all([getArtistOr404(id), api.artists.metrics({ artistId: id })]);
+  const [artist, series, trends] = await Promise.all([getArtistOr404(id), api.artists.metrics({ artistId: id }), api.artists.trends({ artistId: id })]);
   const linked = Boolean(artist.plan.chartmetric);
-  const hasData = series.some((s) => s.points.length > 0);
+  const hasData = trends.listeners.last !== null || series.some((s) => s.points.length > 0);
   const path = artist.plan.listenersPath;
   const target = artist.plan.pillars.flatMap((p) => p.kpis).find(isListenersKpi)?.target;
   const listeners = series.find((s) => s.key === "spotify_listeners")?.points ?? [];
@@ -23,9 +25,12 @@ export default async function ArtistNumbersPage({ params }: { params: Promise<{ 
         {linked && <SyncButton artistId={id} />}
       </div>
       {hasData ? (
-        <MetricsBoard series={series} />
+        <>
+          <TrendBoard listeners={trends.listeners} plays={trends.plays} targets={path && target !== undefined ? targetBuckets(path, target) : undefined} streams={artist.plan.chartmetric?.streams} />
+          <MetricsBoard series={series} />
+        </>
       ) : (
-        <Empty title="数字がまだありません">{linked ? "「いま取り込む」を押すと、過去2年分までさかのぼって取り込みます。" : "まず Chartmetric で、このアーティストを探して選んでください。"}</Empty>
+        <Empty title="数字がまだありません">{linked ? "「いま取り込む」を押すと、Chartmetric にある過去の分もまとめて取り込みます。" : "まず Chartmetric で、このアーティストを探して選んでください。"}</Empty>
       )}
       {path && target !== undefined && (
         <Panel title="月間リスナーの月ごとの目標" className="mt-4" bodyClassName="p-5">

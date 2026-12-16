@@ -4,6 +4,7 @@ import { z } from "zod";
 import { addDays, today } from "@/lib/domain/calc";
 import type { Peer } from "@/lib/domain/growth";
 import { addMonths, type MetricPoint } from "@/lib/domain/metrics";
+import type { TrackPlays } from "@/lib/domain/trends";
 
 /**
  * Chartmetric の API（アーティストの検索・月間リスナー・作品・似たアーティスト）。
@@ -42,6 +43,11 @@ async function get<T extends z.ZodType>(path: string, schema: T): Promise<z.infe
   if (res.status === 401) {
     // 期限の前に無効になったときは、取り直して1回だけやり直す
     cached = null;
+    res = await call();
+  }
+  if (res.status === 429) {
+    // 1秒あたりの上限に当たったときは、少し待って1回だけやり直す
+    await new Promise((r) => setTimeout(r, 2000));
     res = await call();
   }
   if (!res.ok) {
@@ -153,4 +159,53 @@ export async function fetchPeers(chartmetricId: number): Promise<Peer[]> {
     peers.push(...group.filter((p) => p.months.length > 0));
   }
   return peers;
+}
+
+const TRACK_PAGE = 100;
+const TRACK_PAGES_MAX = 4;
+/** 再生数を合計する曲：累計の多い順と、直近1年に出た曲 */
+const TOP_TRACKS = 15;
+const NEW_TRACKS = 5;
+const tracksResult = z.object({
+  obj: z.array(z.object({ cm_track: z.number(), name: z.string().nullish(), release_dates: z.array(z.string()).nullish(), cm_statistics: z.object({ sp_streams: z.coerce.number().nullish() }).nullish() })).nullable(),
+});
+const streamsResult = z.object({ obj: z.array(z.object({ data: z.array(z.object({ value: z.coerce.number().nullable(), timestp: z.string(), interpolated: z.boolean().nullish() })) })).nullable() });
+
+/** 曲名から（feat. …）などを除いて比べる。同じ曲が配信元ごとに別の曲として登録されているため */
+const titleKey = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[(\[].*$/, "").replace(/\s/g, "");
+
+/**
+ * Spotify の再生数。アーティスト全体の合計は API にないため、主な曲の累計の推移を取る（曲の一覧 1〜4 + 最大20リクエスト）。
+ * share は、取った曲が全曲の累計に占める割合（%）
+ */
+export async function fetchTrackPlays(chartmetricId: number, since: string): Promise<{ tracks: TrackPlays[]; share: number }> {
+  const all: { id: number; title: string; released: string | null; streams: number }[] = [];
+  for (let page = 0; page < TRACK_PAGES_MAX; page++) {
+    const { obj } = await get(`/artist/${chartmetricId}/tracks?${new URLSearchParams({ limit: String(TRACK_PAGE), offset: String(page * TRACK_PAGE) })}`, tracksResult);
+    (obj ?? []).forEach((t) => {
+      const streams = t.cm_statistics?.sp_streams ?? 0;
+      if (streams > 0) all.push({ id: t.cm_track, title: titleKey(t.name ?? ""), released: (t.release_dates ?? []).map((d) => d.slice(0, 10)).sort()[0] ?? null, streams });
+    });
+    if ((obj ?? []).length < TRACK_PAGE) break;
+  }
+  all.sort((a, b) => b.streams - a.streams);
+  // 曲名が同じで再生数がほぼ同じものは、同じ曲の重複
+  const unique = all.filter((t, i) => !all.slice(0, i).some((x) => x.id === t.id || (x.title === t.title && Math.abs(x.streams - t.streams) <= x.streams * 0.02)));
+  const top = unique.slice(0, TOP_TRACKS);
+  const yearAgo = addMonths(today(), -12);
+  const picked = [...top, ...unique.slice(TOP_TRACKS).filter((t) => t.released && t.released >= yearAgo).slice(0, NEW_TRACKS)];
+  const tracks: TrackPlays[] = [];
+  for (let i = 0; i < picked.length; i += PEER_PARALLEL) {
+    tracks.push(
+      ...(await Promise.all(
+        picked.slice(i, i + PEER_PARALLEL).map(async (t) => {
+          const { obj } = await get(`/track/${t.id}/spotify/stats/most-history?${new URLSearchParams({ type: "streams", since, until: today() })}`, streamsResult);
+          const total = (obj?.[0]?.data ?? []).flatMap((p) => (p.value === null ? [] : [{ date: p.timestp.slice(0, 10), value: p.value, estimated: Boolean(p.interpolated) }])).sort((a, b) => a.date.localeCompare(b.date));
+          return { released: t.released, total };
+        }),
+      )),
+    );
+  }
+  const sum = (xs: { streams: number }[]) => xs.reduce((s, t) => s + t.streams, 0);
+  return { tracks, share: unique.length ? Math.round((sum(picked) / sum(unique)) * 100) : 0 };
 }

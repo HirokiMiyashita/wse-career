@@ -78,7 +78,12 @@ export interface CareerPlan {
   /** ポートフォリオ：アーティストとしての核をまとめたもの（自社のブランディングにも使う） */
   portfolio?: Portfolio;
   /** Chartmetric のどのアーティストか（同名の別人がいるため、人が候補から選んだもの） */
-  chartmetric?: { id: number; name: string };
+  chartmetric?: {
+    id: number;
+    name: string;
+    /** Spotify の再生数を合計した曲数と、全曲の累計再生数に占める割合（%） */
+    streams?: { tracks: number; share: number };
+  };
   /** 月間リスナーの目標までの道のり（似たアーティストの伸び方から出した候補のうち、人が選んだもの） */
   listenersPath?: ListenersPath;
 }

@@ -6,7 +6,7 @@ import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
 import { adviseGrowth, draftSteps, draftVisions, readInterview } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, latestSpotifyListeners, searchChartmetricArtists } from "@/server/chartmetric";
-import { clearMetrics, listMetrics, syncMetrics } from "@/server/metrics";
+import { clearMetrics, listMetrics, loadTrends, syncMetrics } from "@/server/metrics";
 import { authedProcedure, employeeProcedure } from "../base";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
@@ -268,6 +268,9 @@ export const artistsRouter = {
 
   /** 数字の推移（取り込み済みの履歴） */
   metrics: authedProcedure.input(z.object({ artistId: z.string() })).handler(({ input, context }) => listMetrics(context.supabase, input.artistId)),
+
+  /** 月間リスナーと再生数の、日・月・年ごとの推移 */
+  trends: authedProcedure.input(z.object({ artistId: z.string() })).handler(({ input, context }) => loadTrends(context.supabase, input.artistId)),
 
   /** 数字をいま取り込む（定期実行はしないので、更新したいときに押す） */
   syncMetrics: employeeProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => syncMetrics(context.supabase, await getArtist(context.supabase, input.artistId))),

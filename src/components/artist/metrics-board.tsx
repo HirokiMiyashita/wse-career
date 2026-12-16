@@ -39,6 +39,9 @@ export function SyncButton({ artistId }: { artistId: string }) {
   );
 }
 
+/** 上の大きなグラフ（TrendBoard）で見せる数字。ここでは表だけに出す */
+const IN_TRENDS: MetricKey[] = ["spotify_listeners", "youtube_monthly_views"];
+
 export function MetricsBoard({ series }: { series: MetricSeries[] }) {
   const [months, setMonths] = useState<number>(12);
   const shown = METRICS.flatMap((m) => {
@@ -46,14 +49,17 @@ export function MetricsBoard({ series }: { series: MetricSeries[] }) {
     return points.length ? [{ ...m, points }] : [];
   });
   const missing = METRICS.filter((m) => !shown.some((s) => s.key === m.key));
-  const [picked, setPicked] = useState<MetricKey>(shown[0].key);
+  const [picked, setPicked] = useState<MetricKey>(METRICS[0].key);
   const table = shown.find((s) => s.key === picked) ?? shown[0];
+  if (!table) return null;
+  const cards = shown.filter((s) => !IN_TRENDS.includes(s.key));
   const newest = shown.map((s) => s.points[s.points.length - 1].date).sort()[shown.length - 1];
   const since = addMonths(newest, -months);
 
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="グラフの期間">
+      <h2 className="mt-6 mb-2 text-[15px] font-bold">フォロワー</h2>
+      <div className="mb-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="フォロワーのグラフの期間">
         {RANGES.map((r) => (
           <button
             key={r.months}
@@ -68,7 +74,7 @@ export function MetricsBoard({ series }: { series: MetricSeries[] }) {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        {shown.map((s) => {
+        {cards.map((s) => {
           const last = s.points[s.points.length - 1];
           const points = s.points.filter((p) => p.date >= since);
           return (
@@ -93,7 +99,7 @@ export function MetricsBoard({ series }: { series: MetricSeries[] }) {
         })}
       </div>
 
-      {shown.some((s) => s.points.some((p) => p.estimated && p.date >= since)) && <p className="mt-3 text-[12px] text-slate-500">薄い線は、値を取れなかった日を Chartmetric が前後の値から推定したものです。「（推定）」の増減は、その推定値と比べています。</p>}
+      {cards.some((s) => s.points.some((p) => p.estimated && p.date >= since)) && <p className="mt-3 text-[12px] text-slate-500">薄い線は、値を取れなかった日を Chartmetric が前後の値から推定したものです。「（推定）」の増減は、その推定値と比べています。</p>}
       {missing.length > 0 && <p className="mt-1 text-[12px] text-slate-500">Chartmetric にデータがないもの：{missing.map((m) => m.label).join("、")}</p>}
 
       <Panel title="月ごとの数字" className="mt-4" bodyClassName="p-5">

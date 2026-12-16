@@ -9,12 +9,13 @@ import { getArtistOr404 } from "@/server/queries";
 import { Button } from "@/components/ui/button";
 import { CareerMap } from "@/components/artist/career-map";
 import { DraftBanner } from "@/components/artist/draft-banner";
+import { ListenersCard } from "@/components/artist/listeners-card";
 import { ReviewButton } from "@/components/artist/review-dialog";
 import { ScopeCard } from "@/components/artist/scope-card";
 
 export default async function ArtistPlanPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [artist, artists, projects, approvals, access, h] = await Promise.all([getArtistOr404(id), api.artists.list(), api.projects.list(), api.approvals.list(), api.artists.access({ artistId: id }), headers()]);
+  const [artist, artists, projects, approvals, access, trends, h] = await Promise.all([getArtistOr404(id), api.artists.list(), api.projects.list(), api.approvals.list(), api.artists.access({ artistId: id }), api.artists.trends({ artistId: id }), headers()]);
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const origin = `${h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
   const pl = artist.plan;
@@ -45,6 +46,8 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
         <div className="text-[12.5px] font-bold text-accent-foreground">{pl.horizon}に目指す姿</div>
         <div className="mt-1.5 text-[22px] font-bold leading-normal tracking-tight">{pl.vision}</div>
       </section>
+
+      <ListenersCard artistId={id} trend={trends.listeners} />
 
       <CareerMap artist={artist} artists={artists} projects={cards} />
 

@@ -1,15 +1,17 @@
 import "server-only";
 import { ORPCError } from "@orpc/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { addDays, today } from "@/lib/domain/calc";
+import { today } from "@/lib/domain/calc";
 import { addMonths, METRICS, type MetricPoint, type MetricSeries } from "@/lib/domain/metrics";
 import type { Artist } from "@/lib/domain/types";
-import { fetchArtistStat } from "./chartmetric";
+import { dailyPlays, fillDaily, PLAYS, toTrend, type PlaysKey, type Trend } from "@/lib/domain/trends";
+import { fetchArtistStat, fetchTrackPlays } from "./chartmetric";
+import { mutateArtist } from "./repo";
 
-/** 初回にさかのぼる月数。前年比を1年分の推移で見られるように2年分とる */
-const BACKFILL_MONTHS = 24;
-/** 2回目以降、あとから直された値も拾うために重ねて取り直す日数 */
-const OVERLAP_DAYS = 14;
+/** 一覧・表に使う月数（前年比のために2年分） */
+const LIST_MONTHS = 24;
+/** 取り込みを始める日。年ごとの推移も見られるように、Chartmetric にある分をすべて取る */
+const SINCE = "2019-01-01";
 /** Supabase が1回に返す・受け取る行数の上限に合わせる */
 const CHUNK = 1000;
 
@@ -19,7 +21,7 @@ function fail(what: string, error: { message: string }): never {
 
 /** 数字の履歴（既定は直近13か月と、その前年比のための分をあわせた25か月） */
 export async function listMetrics(sb: SupabaseClient, artistId: string): Promise<MetricSeries[]> {
-  const since = addMonths(today(), -(BACKFILL_MONTHS + 1));
+  const since = addMonths(today(), -(LIST_MONTHS + 1));
   return Promise.all(
     METRICS.map(async ({ key }) => {
       const { data, error } = await sb.from("artist_metrics").select("date, value, estimated").eq("artist_id", artistId).eq("metric", key).gte("date", since).order("date", { ascending: false }).limit(CHUNK);
@@ -29,35 +31,54 @@ export async function listMetrics(sb: SupabaseClient, artistId: string): Promise
   );
 }
 
-async function latestDate(sb: SupabaseClient, artistId: string, metrics: string[]) {
-  const dates = await Promise.all(
-    metrics.map(async (m) => {
-      const { data, error } = await sb.from("artist_metrics").select("date").eq("artist_id", artistId).eq("metric", m).order("date", { ascending: false }).limit(1);
-      if (error) fail("数字の取得", error);
-      return (data[0]?.date as string | undefined) ?? null;
-    }),
-  );
-  // まだ1件もない数字があれば、初回としてさかのぼる
-  return dates.some((d) => d === null) ? null : (dates as string[]).sort()[0];
+/** 日ごとの値をすべて（1回に返る行数に上限があるので、分けて読む） */
+async function allPoints(sb: SupabaseClient, artistId: string, metric: string): Promise<MetricPoint[]> {
+  const out: MetricPoint[] = [];
+  for (;;) {
+    const { data, error } = await sb.from("artist_metrics").select("date, value, estimated").eq("artist_id", artistId).eq("metric", metric).order("date").range(out.length, out.length + CHUNK - 1);
+    if (error) fail("数字の取得", error);
+    out.push(...(data as MetricPoint[]));
+    if (data.length < CHUNK) return out;
+  }
 }
 
-/** Chartmetric から取り込む。サービスごとに1リクエスト（$0.01）使う */
+export interface Trends {
+  listeners: Trend;
+  plays: { key: PlaysKey; label: string; trend: Trend }[];
+}
+/** 月間リスナーと再生数の、日・月・年ごとの推移 */
+export async function loadTrends(sb: SupabaseClient, artistId: string): Promise<Trends> {
+  const [listeners, ...plays] = await Promise.all(["spotify_listeners", ...PLAYS.map((p) => p.key)].map((m) => allPoints(sb, artistId, m)));
+  return { listeners: toTrend(listeners, "level"), plays: PLAYS.map((p, i) => ({ ...p, trend: toTrend(plays[i], "flow") })) };
+}
+
+async function save(sb: SupabaseClient, artistId: string, metric: string, points: MetricPoint[]) {
+  const rows = points.map((p) => ({ artist_id: artistId, metric, ...p }));
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const { error } = await sb.from("artist_metrics").upsert(rows.slice(i, i + CHUNK));
+    if (error) fail("数字の保存", error);
+  }
+  return rows.length;
+}
+
+/**
+ * Chartmetric から取り込む（1リクエスト $0.01。サービスごとに1、Spotify の再生数に最大24）。
+ * 料金は期間の長さで変わらないので、毎回すべての期間を取り直し、あとから直された値も反映する。
+ */
 export async function syncMetrics(sb: SupabaseClient, artist: Artist): Promise<{ saved: number }> {
   const link = artist.plan.chartmetric;
   if (!link) throw new ORPCError("BAD_REQUEST", { message: "先に Chartmetric のアーティストを選んでください" });
   let saved = 0;
   for (const source of new Set(METRICS.map((m) => m.source))) {
-    const metrics = METRICS.filter((m) => m.source === source);
-    const last = await latestDate(sb, artist.id, metrics.map((m) => m.key));
-    const since = last ? addDays(last, -OVERLAP_DAYS) : addMonths(today(), -BACKFILL_MONTHS);
-    const stat = await fetchArtistStat(link.id, source, since);
-    const rows = metrics.flatMap((m) => (stat[m.field] ?? []).map((p) => ({ artist_id: artist.id, metric: m.key, ...p })));
-    for (let i = 0; i < rows.length; i += CHUNK) {
-      const { error } = await sb.from("artist_metrics").upsert(rows.slice(i, i + CHUNK));
-      if (error) fail("数字の保存", error);
-    }
-    saved += rows.length;
+    const stat = await fetchArtistStat(link.id, source, SINCE);
+    for (const m of METRICS.filter((x) => x.source === source)) saved += await save(sb, artist.id, m.key, stat[m.field] ?? []);
+    if (source === "youtube_artist") saved += await save(sb, artist.id, "youtube_daily_views" satisfies PlaysKey, fillDaily(stat.daily_views ?? []));
   }
+  const { tracks, share } = await fetchTrackPlays(link.id, SINCE);
+  saved += await save(sb, artist.id, "spotify_daily_streams" satisfies PlaysKey, dailyPlays(tracks));
+  await mutateArtist(sb, artist.id, (a) => {
+    if (a.plan.chartmetric?.id === link.id) a.plan.chartmetric.streams = { tracks: tracks.length, share };
+  });
   return { saved };
 }
 

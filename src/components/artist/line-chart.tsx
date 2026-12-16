@@ -6,10 +6,10 @@ import type { MetricPoint } from "@/lib/domain/metrics";
 
 const time = (p: MetricPoint) => parseDate(p.date).getTime();
 /** 目盛りの表記。1万以上は「万」にし、隣の目盛りと同じ表記にならない桁まで出す */
-const tickLabel = (n: number, step: number, max: number) => (max < 10000 ? fmt(n) : n === 0 ? "0" : `${(n / 10000).toFixed(step % 10000 === 0 ? 0 : step % 1000 === 0 ? 1 : step % 100 === 0 ? 2 : 3)}万`);
+export const tickLabel = (n: number, step: number, max: number) => (max < 10000 ? fmt(n) : n === 0 ? "0" : `${(n / 10000).toFixed(step % 10000 === 0 ? 0 : step % 1000 === 0 ? 1 : step % 100 === 0 ? 2 : 3)}万`);
 
 /** きりのよい目盛り（3〜5本）。増減が読めるよう、0 からではなく値の範囲に合わせる */
-function ticksFor(min: number, max: number) {
+export function ticksFor(min: number, max: number) {
   const raw = (max - min || Math.max(max * 0.1, 1)) / 3;
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = Math.max(1, [1, 2, 5, 10].map((x) => x * mag).find((x) => x >= raw) ?? raw);
