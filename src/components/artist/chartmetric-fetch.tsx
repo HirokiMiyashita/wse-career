@@ -10,6 +10,57 @@ import { Button } from "@/components/ui/button";
 type Candidate = Awaited<ReturnType<typeof client.artists.searchChartmetric>>[number];
 const people = (n: number | null) => (n === null ? "不明" : `${n.toLocaleString("ja-JP")}人`);
 
+/** 名前で探して、候補から1人を選ぶ。同名の別人がいるため、必ず人が選ぶ */
+export function ChartmetricSearch({ name, disabled, onPick }: { name: string; disabled?: boolean; onPick: (c: Candidate) => void }) {
+  const toast = useToast();
+  const [q, setQ] = useState(name);
+  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const busy = searching || disabled;
+
+  async function search() {
+    setSearching(true);
+    try {
+      setCandidates(await client.artists.searchChartmetric({ q }));
+    } catch (e) {
+      toast(`エラー：${e instanceof Error ? e.message : "検索できませんでした"}`);
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  return (
+    <>
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (q.trim()) void search();
+        }}
+      >
+        <input aria-label="Chartmetric で探す名前" className="h-8 min-w-0 flex-1 rounded-md border bg-white px-2 outline-none focus:border-primary" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Button type="submit" size="sm" variant="outline" disabled={busy || !q.trim()}>
+          {searching ? "検索中…" : "Chartmetric で探す"}
+        </Button>
+      </form>
+      {candidates && (
+        <div className="mt-2 space-y-1">
+          <p className="text-muted-foreground">{candidates.length ? "同じ名前の別人に注意して選んでください。" : "見つかりませんでした。別の表記で探してください。"}</p>
+          {candidates.map((c) => (
+            <button key={c.id} type="button" disabled={busy} onClick={() => onPick(c)} className="flex w-full items-center gap-2 rounded-md border bg-white px-2 py-1.5 text-left hover:border-primary">
+              {/* 外部の画像をそのまま小さく出すだけなので next/image は使わない */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {c.imageUrl ? <img src={c.imageUrl} alt="" className="size-8 rounded-full object-cover" /> : <span className="size-8 rounded-full bg-slate-200" />}
+              <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+              <span className="text-muted-foreground">月間リスナー {people(c.listeners)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * Chartmetric のどのアーティストかを選ぶ。
  * onFetch を渡すと、月間リスナーの最新値を取るボタンも出す（保存は「更新する」を押したとき）
@@ -18,8 +69,6 @@ export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch?
   const router = useRouter();
   const toast = useToast();
   const [linked, setLinked] = useState(artist.plan.chartmetric ?? null);
-  const [q, setQ] = useState(artist.name);
-  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
   const [fetched, setFetched] = useState<{ value: number; date: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -33,12 +82,10 @@ export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch?
       setBusy(false);
     }
   }
-  const search = () => run(async () => setCandidates(await client.artists.searchChartmetric({ q })));
   const link = (next: { id: number; name: string } | null) =>
     run(async () => {
       await client.artists.linkChartmetric({ artistId: artist.id, chartmetric: next });
       setLinked(next);
-      setCandidates(null);
       setFetched(null);
       router.refresh();
     });
@@ -58,7 +105,7 @@ export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch?
             <a href={`https://app.chartmetric.com/artist/${linked.id}`} target="_blank" rel="noreferrer" className="font-medium underline">
               {linked.name}
             </a>
-            <button type="button" disabled={busy} onClick={() => confirm("Chartmetric のアーティストを選び直しますか？ 取り込み済みの数字の推移は消えます（選んだあとに取り込み直せます）") && link(null)} className="ml-2 text-muted-foreground hover:underline">
+            <button type="button" disabled={busy} onClick={() => confirm("Chartmetric のアーティストを選び直しますか？ 取り込み済みの数字の推移と、月ごとの目標は消えます（選んだあとに取り込み直せます）") && link(null)} className="ml-2 text-muted-foreground hover:underline">
               選び直す
             </button>
           </span>
@@ -69,37 +116,12 @@ export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch?
           )}
         </div>
       ) : (
-        <form
-          className="flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (q.trim()) void search();
-          }}
-        >
-          <input aria-label="Chartmetric で探す名前" className="h-8 min-w-0 flex-1 rounded-md border bg-white px-2 outline-none focus:border-primary" value={q} onChange={(e) => setQ(e.target.value)} />
-          <Button type="submit" size="sm" variant="outline" disabled={busy || !q.trim()}>
-            {busy ? "検索中…" : "Chartmetric で探す"}
-          </Button>
-        </form>
+        <ChartmetricSearch name={artist.name} disabled={busy} onPick={(c) => link({ id: c.id, name: c.name })} />
       )}
       {fetched && (
         <p className="mt-2 text-muted-foreground">
           月間リスナー（Spotify・{fetched.date} 時点）：<b className="text-foreground">{people(fetched.value)}</b>。下の欄に入れました。確認して「更新する」を押すと保存します。
         </p>
-      )}
-      {!linked && candidates && (
-        <div className="mt-2 space-y-1">
-          <p className="text-muted-foreground">{candidates.length ? "同じ名前の別人に注意して選んでください。" : "見つかりませんでした。別の表記で探してください。"}</p>
-          {candidates.map((c) => (
-            <button key={c.id} type="button" disabled={busy} onClick={() => link({ id: c.id, name: c.name })} className="flex w-full items-center gap-2 rounded-md border bg-white px-2 py-1.5 text-left hover:border-primary">
-              {/* 外部の画像をそのまま小さく出すだけなので next/image は使わない */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {c.imageUrl ? <img src={c.imageUrl} alt="" className="size-8 rounded-full object-cover" /> : <span className="size-8 rounded-full bg-slate-200" />}
-              <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
-              <span className="text-muted-foreground">月間リスナー {people(c.listeners)}</span>
-            </button>
-          ))}
-        </div>
       )}
     </div>
   );

@@ -5,12 +5,16 @@ import { useState } from "react";
 import { client } from "@/lib/orpc/client";
 import { addDays, fmt, formatKpi, today } from "@/lib/domain/calc";
 import { DEFAULT_BENCHMARKS, type Benchmarks, CONDITIONAL_SCOPE, OUT_OF_SCOPE, WS_CORE, defaultScope } from "@/lib/domain/constants";
-import type { PillarKey, ScopeLevel } from "@/lib/domain/types";
+import { SCENARIOS, type ListenersPath } from "@/lib/domain/growth";
+import { isListenersKpi, type PillarKey, type ScopeLevel } from "@/lib/domain/types";
 import { Note, Pill } from "@/components/app/ui";
 import { useToast } from "@/components/app/overlay";
 import { Chip, Field } from "@/components/project/new-project-dialog";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { ChartmetricSearch } from "./chartmetric-fetch";
+import { GrowthPicker, type PeerSet } from "./growth-picker";
+import { MonthlyTargets } from "./monthly-targets";
 import { InterviewImport, type InterviewResult } from "./interview-import";
 
 const STEPS = ["基本情報", "現在地", "目指す姿", "柱と指標", "ステップ", "最初の企画と確定"];
@@ -39,6 +43,10 @@ interface Form {
   base: string;
   scope: Record<string, ScopeLevel>;
   now: { listeners: string; live: string; works: string; releases: string; money: string };
+  /** Chartmetric で選んだ本人 */
+  chartmetric: { id: number; name: string } | null;
+  peerSet: PeerSet | null;
+  listenersPath: ListenersPath | null;
   memo: { want: string; worry: string };
   /** 何のために音楽をやっているか */
   purpose: string;
@@ -59,6 +67,9 @@ const initial = (): Form => ({
   base: "",
   scope: defaultScope(),
   now: { listeners: "", live: "", works: "", releases: "", money: "" },
+  chartmetric: null,
+  peerSet: null,
+  listenersPath: null,
   memo: { want: "", worry: "" },
   purpose: "",
   interview: null,
@@ -92,6 +103,18 @@ function pillarTemplate(f: Form): PillarDraft[] {
     },
   ];
 }
+/** 現在地や期間を直して戻ってきたとき、月間リスナーの「いま」を合わせ、古い前提で選んだ案を外す */
+function syncListeners(f: Form, horizonYear: number): Form {
+  const now = num(f.now.listeners);
+  const pillars = f.pillars?.map((p) => ({ ...p, kpis: p.kpis.map((k) => (isListenersKpi(k) ? { ...k, base: now, now } : k)) })) ?? null;
+  const path = f.listenersPath;
+  if (!path || (path.base.value === now && path.points.at(-1)?.date === `${horizonYear}-12-31`)) return { ...f, pillars };
+  return {
+    ...f,
+    listenersPath: null,
+    pillars: pillars?.map((p) => ({ ...p, kpis: p.kpis.map((k) => (isListenersKpi(k) ? { ...k, target: "", note: "現在地か期間が変わったため、候補を選び直してください" } : k)) })) ?? null,
+  };
+}
 function stepsTemplate(f: Form): StepDraft[] {
   const y = startYear();
   const labels = f.years === 1 ? [`${y}前半`, `${y}後半`] : Array.from({ length: f.years }, (_, i) => String(y + i));
@@ -106,8 +129,10 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
   const [error, setError] = useState<{ field: string; msg: string } | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reading, setReading] = useState(false);
   const set = (patch: Partial<Form>) => setF((x) => ({ ...x, ...patch }));
   const horizonYear = Number(today().slice(0, 4)) + f.years;
+  const listenersTarget = num(f.pillars?.flatMap((p) => p.kpis).find(isListenersKpi)?.target ?? "");
 
   const errorOf = (i: number) =>
     i === 0 && !f.name.trim()
@@ -129,6 +154,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
     setError(null);
     setF((x) => {
       let next = x;
+      if (target >= 3) next = syncListeners(next, horizonYear);
       if (target >= 3 && !next.pillars) next = { ...next, pillars: pillarTemplate(next) };
       if (target >= 4 && (!next.steps || next.steps.length !== (next.years === 1 ? 2 : next.years))) next = { ...next, steps: stepsTemplate(next) };
       if (target >= 5 && !next.first.title) next = { ...next, first: { ...next.first, title: `${next.first.types.join("と")}（${next.steps?.[0]?.label ?? "最初"}）` } };
@@ -164,6 +190,39 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
     toast("インタビューから下書きを作りました。各ステップで確認・修正してください");
   }
 
+  /** Chartmetric で本人を選び、現在地の数値を入れる。作品数・曲数は入力済みなら残す */
+  async function pickChartmetric(c: { id: number; name: string }) {
+    setReading(true);
+    try {
+      const r = await client.artists.currentNumbers({ chartmetricId: c.id });
+      setF((x) => ({
+        ...x,
+        chartmetric: { id: c.id, name: c.name },
+        now: {
+          ...x.now,
+          listeners: r.listeners ? String(r.listeners.value) : x.now.listeners,
+          works: x.now.works || (r.works === null ? "" : String(r.works)),
+          releases: x.now.releases || String(r.releases),
+        },
+      }));
+      toast(r.listeners ? `${c.name} の数値を入れました。確認して、違うところは直してください` : `${c.name} を選びました。最近30日の月間リスナーがないため、手で入れてください`);
+    } catch (e) {
+      toast(`エラー：${e instanceof Error ? e.message : "取得できませんでした"}`);
+    } finally {
+      setReading(false);
+    }
+  }
+
+  function pickPath(path: ListenersPath) {
+    const label = SCENARIOS.find((s) => s.key === path.scenario)?.label;
+    const target = String(path.points[path.points.length - 1].value);
+    setF((x) => ({
+      ...x,
+      listenersPath: path,
+      pillars: x.pillars?.map((p) => ({ ...p, kpis: p.kpis.map((k) => (isListenersKpi(k) ? { ...k, target, note: `${label}の案：似たアーティスト${path.basis.peers.length}人の伸び方から計算` } : k)) })) ?? null,
+    }));
+  }
+
   function aiVision() {
     const base = f.base || "地元";
     const role = (f.role || "アーティスト").split("／")[0];
@@ -184,15 +243,13 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
     const y = f.years;
     const pillars: PillarDraft[] = f.pillars.map((p) => ({ ...p, kpis: p.kpis.map((k) => ({ ...k })) }));
     const fan = pillars.find((p) => p.id === "fan")?.kpis[0];
-    const listenersTarget = fan ? (fan.target ? num(fan.target) : Math.max(fan.now + 5000, Math.round((fan.now * Math.pow(1.7, y)) / 1000) * 1000)) : 0;
+    const listenersTarget = fan ? num(fan.target) : 0;
     pillars.forEach((p) =>
       p.kpis.forEach((k) => {
         let t: number | null = null;
         let why = "";
-        if (/リスナー/.test(k.label)) {
-          t = listenersTarget;
-          why = "過去の企画では半年で約1.8倍（SHUN）。年1.7倍で計算";
-        } else if (/動員/.test(k.label)) {
+        if (/動員/.test(k.label)) {
+          if (!listenersTarget) return; // 月間リスナーの目標が決まるまでは計算できない
           const conv = Math.round(((bm.convMin + bm.convMax) / 2) * 100) / 100;
           t = Math.max(k.now + 50, Math.round((listenersTarget * conv) / 100 / 10) * 10);
           why = `目標の月間リスナー${fmt(listenersTarget)}人 × ライブ転換率${conv}%（社内実績${bm.convMin}〜${bm.convMax}%の中間）`;
@@ -208,12 +265,12 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
         }
         if (t !== null) {
           if (k.target === "") k.target = String(t);
-          k.note = `AI案：${why}`;
+          k.note = `案：${why}`;
         }
       }),
     );
     set({ pillars });
-    toast("空欄の目標に案を入れました");
+    toast(listenersTarget ? "空欄の目標に案を入れました" : "空欄の目標に案を入れました。動員は、月間リスナーの目標を決めてからもう一度押すと入ります");
   }
 
   function aiSteps() {
@@ -248,6 +305,8 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
         purpose: f.purpose,
         interview: f.interview,
         portfolio: f.portfolio,
+        chartmetric: f.chartmetric,
+        listenersPath: f.pillars.some((p) => p.kpis.some(isListenersKpi)) ? f.listenersPath : null,
         years: f.years,
         vision: f.vision,
         pillars: f.pillars.map((p) => ({ id: p.id, name: p.name, goal: p.goal, kpis: p.kpis.map((k) => ({ label: k.label, base: k.base, now: k.now, target: k.target === "" ? k.now + 1 : num(k.target), unit: k.unit })) })),
@@ -255,7 +314,12 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
         firstProject: f.first,
         reviewDate: f.reviewDate,
       });
-      toast("キャリアプランを下書きとして保存しました");
+      // 過去の推移も取り込んでおく。失敗してもプランは保存済みで、「数字」タブから取り込み直せる
+      const synced = !f.chartmetric || (await client.artists.syncMetrics({ artistId: r.id }).then(
+        () => true,
+        () => false,
+      ));
+      toast(synced ? "キャリアプランを下書きとして保存しました" : "キャリアプランを保存しました。数字の推移は取り込めなかったため、「数字」タブから取り込んでください");
       router.push(`/dashboard/artists/${r.id}`);
       router.refresh();
     } catch (e) {
@@ -402,6 +466,24 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
           <>
             <div className={card}>
               <b>いまの数値</b>
+              <div className="my-2.5 rounded-lg border bg-slate-50 p-3 text-[12.5px]">
+                {f.chartmetric ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    Chartmetric：
+                    <a href={`https://app.chartmetric.com/artist/${f.chartmetric.id}`} target="_blank" rel="noreferrer" className="font-medium underline">
+                      {f.chartmetric.name}
+                    </a>
+                    <button type="button" onClick={() => set({ chartmetric: null })} className="text-muted-foreground hover:underline">
+                      選び直す
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <p className="mb-2 text-slate-500">{reading ? "数値を取っています…" : "Chartmetric で本人を選ぶと、月間リスナー・EPとアルバムの数・直近1年の曲数が入ります。目標の候補もここから出せるようになります。"}</p>
+                    <ChartmetricSearch name={f.name} disabled={reading} onPick={pickChartmetric} />
+                  </>
+                )}
+              </div>
               <div className="mb-3 text-[12.5px] text-slate-500">柱の進み具合を測る出発点になります。分からないものは空欄でかまいません。</div>
               <div className="grid gap-3 sm:grid-cols-3">
                 {(
@@ -494,6 +576,25 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
 
         {step === 3 && f.pillars && (
           <>
+            {f.pillars.some((p) => p.kpis.some(isListenersKpi)) && (
+              <div className={cn(card, "mb-4")}>
+                <b>月間リスナーの目標を、データから選ぶ</b>
+                <div className="mb-3 text-[12.5px] text-slate-500">選ぶと、下の「月間リスナー」の目標と、月ごとの目標が入ります。目標はあとから直せます。</div>
+                {f.chartmetric ? (
+                  <GrowthPicker chartmetricId={f.chartmetric.id} listeners={num(f.now.listeners)} horizonYear={horizonYear} set={f.peerSet} onSet={(peerSet) => set({ peerSet })} path={f.listenersPath} onPick={pickPath} />
+                ) : (
+                  <Button variant="outline" onClick={() => setStep(1)}>
+                    先に「現在地」で Chartmetric の本人を選ぶ
+                  </Button>
+                )}
+                {f.listenersPath && listenersTarget > 0 && (
+                  <div className="mt-4">
+                    <b className="text-[13px]">月ごとの目標</b>
+                    <MonthlyTargets path={f.listenersPath} target={listenersTarget} />
+                  </div>
+                )}
+              </div>
+            )}
             <p className="mb-3 text-[13px] text-slate-500">目指す姿を4つの柱に分けます。名前・中身・指標は自由に変えられます。「いま」は前のステップで入れた数値です。</p>
             <div className="grid gap-4 lg:grid-cols-2">
               {f.pillars.map((p, i) => {
@@ -530,9 +631,9 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
             </div>
             <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
               <Button variant="outline" onClick={aiTargets}>
-                AIに目標値を提案してもらう
+                ほかの目標の案を入れる
               </Button>
-              <span className="text-xs text-muted-foreground">いまの数値と、社内の過去の実績（ナレッジ）をもとに提案します</span>
+              <span className="text-xs text-muted-foreground">空欄だけ埋めます。動員は、月間リスナーの目標と社内の実績の割合から計算します</span>
             </div>
           </>
         )}

@@ -2,10 +2,11 @@ import "server-only";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, today } from "@/lib/domain/calc";
-import type { MetricPoint } from "@/lib/domain/metrics";
+import type { Peer } from "@/lib/domain/growth";
+import { addMonths, type MetricPoint } from "@/lib/domain/metrics";
 
 /**
- * Chartmetric の API（アーティストの検索・月間リスナー）。
+ * Chartmetric の API（アーティストの検索・月間リスナー・作品・似たアーティスト）。
  * 認証は CHARTMETRIC_REFRESH_TOKEN（サーバー専用）。1リクエストごとにクレジットを使うため、
  * 呼ぶのは、従業員が画面でボタンを押したときと、週1回の定期取り込み（src/server/metrics.ts）だけ。
  */
@@ -98,4 +99,58 @@ export async function fetchArtistStat(chartmetricId: number, source: string, sin
 export async function latestSpotifyListeners(chartmetricId: number) {
   const { listeners = [] } = await fetchArtistStat(chartmetricId, "spotify", addDays(today(), -30));
   return listeners.findLast((p) => !p.estimated) ?? null;
+}
+
+const ALBUM_LIMIT = 100;
+const albumsResult = z.object({
+  obj: z.array(z.object({ release_date: z.string().nullish(), album_type: z.string().nullish(), num_track: z.coerce.number().nullish() })).nullable(),
+});
+
+/**
+ * EP・アルバムの数と、直近1年に出した曲数。
+ * 同じ作品が配信元ごとに重複して登録されているため、同じ日に出たものは1作として数える。
+ */
+async function fetchReleases(chartmetricId: number): Promise<{ works: number | null; releases: number }> {
+  const { obj } = await get(`/artist/${chartmetricId}/albums?${new URLSearchParams({ isPrimary: "true", limit: String(ALBUM_LIMIT) })}`, albumsResult);
+  const albums = obj ?? [];
+  const works = new Set<string>();
+  const tracks = new Map<string, number>();
+  const since = addMonths(today(), -12);
+  albums.forEach((a) => {
+    const date = a.release_date?.slice(0, 10);
+    if (!date || date > today()) return;
+    if (a.album_type === "album" || a.album_type === "ep") works.add(date);
+    if (date >= since) tracks.set(date, Math.max(tracks.get(date) ?? 0, a.num_track ?? 1));
+  });
+  // 一覧の上限に達したときは、古い作品が漏れて少なく数えるので出さない
+  return { works: albums.length < ALBUM_LIMIT ? works.size : null, releases: [...tracks.values()].reduce((s, n) => s + n, 0) };
+}
+
+/** プランを作るときの「現在地」に使う数値（2リクエスト） */
+export async function fetchCurrentNumbers(chartmetricId: number) {
+  const [listeners, releases] = await Promise.all([latestSpotifyListeners(chartmetricId), fetchReleases(chartmetricId)]);
+  return { listeners, ...releases };
+}
+
+const PEER_LIMIT = 15;
+const PEER_SINCE = "2019-01-01";
+const PEER_PARALLEL = 4;
+const relatedResult = z.object({ obj: z.array(z.object({ id: z.number(), name: z.string() })).nullable() });
+
+/** 似たアーティストと、その月間リスナーの推移（月ごと）。最大で 1 + 15 リクエスト使う */
+export async function fetchPeers(chartmetricId: number): Promise<Peer[]> {
+  const { obj } = await get(`/artist/${chartmetricId}/relatedartists?${new URLSearchParams({ limit: String(PEER_LIMIT) })}`, relatedResult);
+  const related = (obj ?? []).filter((a) => a.id !== chartmetricId).slice(0, PEER_LIMIT);
+  const peers: Peer[] = [];
+  for (let i = 0; i < related.length; i += PEER_PARALLEL) {
+    const group = await Promise.all(
+      related.slice(i, i + PEER_PARALLEL).map(async ({ id, name }) => {
+        const { listeners = [] } = await fetchArtistStat(id, "spotify", PEER_SINCE);
+        const lastOf = new Map(listeners.map((p) => [p.date.slice(0, 7), p.value]));
+        return { id, name, months: [...lastOf].map(([month, value]) => ({ month, value })) };
+      }),
+    );
+    peers.push(...group.filter((p) => p.months.length > 0));
+  }
+  return peers;
 }

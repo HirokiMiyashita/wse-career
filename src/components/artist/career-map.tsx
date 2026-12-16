@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { formatKpi, kpiProgress, md, pillarProgress } from "@/lib/domain/calc";
-import type { Artist, Idea, Milestone, PillarKey } from "@/lib/domain/types";
+import { formatKpi, kpiProgress, md, pillarProgress, today } from "@/lib/domain/calc";
+import { monthlyTargets } from "@/lib/domain/growth";
+import { isListenersKpi, type Artist, type Idea, type Milestone, type PillarKey } from "@/lib/domain/types";
 import { Bar, PhasePill, Pill, Tag } from "@/components/app/ui";
 import { NewProjectDialog } from "@/components/project/new-project-dialog";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,8 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
   const [pillar, setPillar] = useState<PillarKey | null>(null);
   const [dialog, setDialog] = useState<{ step: number; idea?: Idea } | null>(null);
   const pname = (k: PillarKey) => pl.pillars.find((p) => p.id === k)?.name ?? k;
+  const listenersTarget = pl.pillars.flatMap((p) => p.kpis).find(isListenersKpi)?.target;
+  const monthTarget = pl.listenersPath && listenersTarget !== undefined ? monthlyTargets(pl.listenersPath, listenersTarget).find((m) => m.month >= today().slice(0, 7)) : undefined;
   const dim = (ks: PillarKey[]) => pillar !== null && !ks.includes(pillar);
 
   return (
@@ -49,7 +52,7 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
               <div className="mb-2.5 mt-1 min-h-10 text-[12.5px] text-slate-500">{p.goal}</div>
               {p.kpis.map((k) => (
                 <div key={k.label} className="w-full border-t border-slate-100 py-2">
-                  <div className="mb-1.5 flex justify-between gap-2 text-[12.5px]">
+                  <div className="mb-1.5 flex flex-wrap justify-between gap-x-2 text-[12.5px]">
                     <span className="text-slate-500">{k.label}</span>
                     <span className="whitespace-nowrap">
                       <b>{formatKpi(k.now, k.unit)}</b>
@@ -57,6 +60,11 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
                     </span>
                   </div>
                   <Bar value={kpiProgress(k) * 100} />
+                  {monthTarget && isListenersKpi(k) && (
+                    <div className="mt-1.5 text-[11.5px] text-slate-500">
+                      {Number(monthTarget.month.slice(5))}月末の目標 <b className="text-foreground">{formatKpi(monthTarget.value, k.unit)}</b>
+                    </div>
+                  )}
                 </div>
               ))}
             </button>

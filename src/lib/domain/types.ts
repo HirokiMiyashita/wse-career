@@ -4,6 +4,8 @@
  * の流れをそのまま型にしている。Supabase のテーブルに移すときもこの形を基準にする。
  */
 
+import type { ListenersPath } from "./growth";
+
 export type PersonKind = "ws" | "artist" | "ext" | "tbd" | "joint" | "none";
 export interface Person {
   key: string;
@@ -75,6 +77,8 @@ export interface CareerPlan {
   portfolio?: Portfolio;
   /** Chartmetric のどのアーティストか（同名の別人がいるため、人が候補から選んだもの） */
   chartmetric?: { id: number; name: string };
+  /** 月間リスナーの目標までの道のり（似たアーティストの伸び方から出した候補のうち、人が選んだもの） */
+  listenersPath?: ListenersPath;
 }
 export interface Interview {
   summary: string;

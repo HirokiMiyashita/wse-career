@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
 import { isListenersKpi, type Artist, type PillarKey } from "@/lib/domain/types";
+import { GrowthPicker, type PeerSet } from "@/components/artist/growth-picker";
+import type { ListenersPath } from "@/lib/domain/growth";
 import { ChartmetricFetch } from "@/components/artist/chartmetric-fetch";
 import { Modal } from "@/components/app/overlay";
 import { Note } from "@/components/app/ui";
@@ -77,6 +79,9 @@ export function PlanEditor({ artist }: { artist: Artist }) {
   const [vision, setVision] = useState(pl.vision);
   const [pillars, setPillars] = useState(pl.pillars.map((p) => ({ ...p, kpis: p.kpis.map((k) => ({ ...k })) })));
   const [steps, setSteps] = useState(pl.steps.map((s) => ({ ...s, focus: [...s.focus] })));
+  const [path, setPath] = useState<ListenersPath | null>(pl.listenersPath ?? null);
+  const [peerSet, setPeerSet] = useState<PeerSet | null>(null);
+  const listeners = pillars.flatMap((p) => p.kpis).find(isListenersKpi);
   const [reason, setReason] = useState("");
   const confirmed = pl.status === "確定";
   const updPillar = (i: number, patch: Partial<(typeof pillars)[number]>) => setPillars(pillars.map((p, j) => (j === i ? { ...p, ...patch } : p)));
@@ -93,6 +98,24 @@ export function PlanEditor({ artist }: { artist: Artist }) {
 
       <section className="rounded-xl border bg-card p-5 shadow-xs">
         <b>4つの柱</b>
+        {listeners && pl.chartmetric && (
+          <div className="mt-3 rounded-lg border bg-slate-50 p-3">
+            <div className="mb-2 text-[13px] font-semibold">月間リスナーの目標を、データから選ぶ</div>
+            <GrowthPicker
+              chartmetricId={pl.chartmetric.id}
+              listeners={listeners.now}
+              horizonYear={Number(pl.horizon.slice(0, 4))}
+              set={peerSet}
+              onSet={setPeerSet}
+              path={path}
+              onPick={(next) => {
+                setPath(next);
+                const target = next.points[next.points.length - 1].value;
+                setPillars((ps) => ps.map((p) => ({ ...p, kpis: p.kpis.map((k) => (isListenersKpi(k) ? { ...k, target } : k)) })));
+              }}
+            />
+          </div>
+        )}
         <div className="mt-3 grid gap-4 md:grid-cols-2">
           {pillars.map((p, i) => (
             <div key={p.id} className="rounded-lg border p-3">
@@ -170,7 +193,7 @@ export function PlanEditor({ artist }: { artist: Artist }) {
             disabled={pending}
             onClick={() =>
               run(
-                () => client.artists.updatePlan({ artistId: artist.id, vision, pillars, steps, reason }),
+                () => client.artists.updatePlan({ artistId: artist.id, vision, pillars, steps, reason, listenersPath: path ?? undefined }),
                 (r) => (r.needsAgreement ? "プランを見直しました。本人とWSの合意（判断待ち）を取り直します" : "プランを保存しました"),
               ).then((r) => r && router.push(`/dashboard/artists/${artist.id}`))
             }

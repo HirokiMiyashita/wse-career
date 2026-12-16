@@ -5,7 +5,7 @@ import { ARTIST_COLORS } from "@/lib/domain/constants";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
 import { readInterview } from "@/server/ai/claude";
-import { latestSpotifyListeners, searchChartmetricArtists } from "@/server/chartmetric";
+import { fetchCurrentNumbers, fetchPeers, latestSpotifyListeners, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, syncMetrics } from "@/server/metrics";
 import { authedProcedure, employeeProcedure } from "../base";
 
@@ -13,6 +13,14 @@ const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const scopeLevel = z.enum(["提供", "個別協議", "担当外"]);
 const interviewSchema = z.object({ summary: z.string(), source: z.string() });
 const portfolioSchema = z.object({ core: z.string(), persona: z.string(), values: z.array(z.string()), keywords: z.array(z.string()) });
+const pathPoint = z.object({ date: z.iso.date(), value: z.number().nonnegative() });
+const listenersPathSchema = z.object({
+  scenario: z.enum(["steady", "standard", "stretch"]),
+  base: pathPoint,
+  points: z.array(pathPoint).min(1),
+  basis: z.object({ peers: z.array(z.string()), counts: z.array(z.number().int()), computedAt: z.iso.date() }),
+});
+const chartmetricLink = z.object({ id: z.number().int().positive(), name: z.string().min(1) });
 const clean = (xs: string[]) => xs.map((x) => x.trim()).filter(Boolean);
 
 export const artistsRouter = {
@@ -45,6 +53,8 @@ export const artistsRouter = {
         purpose: z.string().optional(),
         interview: interviewSchema.nullable().optional(),
         portfolio: portfolioSchema.nullable().optional(),
+        chartmetric: chartmetricLink.nullable().optional(),
+        listenersPath: listenersPathSchema.nullable().optional(),
       }),
     )
     .handler(async ({ input, context }) => {
@@ -72,6 +82,8 @@ export const artistsRouter = {
           ...(input.purpose?.trim() ? { purpose: input.purpose.trim() } : {}),
           ...(input.interview ? { interview: { ...input.interview, recordedAt: today() } } : {}),
           ...(input.portfolio ? { portfolio: { ...input.portfolio, values: clean(input.portfolio.values), keywords: clean(input.portfolio.keywords), updatedAt: today() } } : {}),
+          ...(input.chartmetric ? { chartmetric: input.chartmetric } : {}),
+          ...(input.listenersPath ? { listenersPath: input.listenersPath } : {}),
         },
       };
       await insertArtist(sb, artist);
@@ -187,15 +199,23 @@ export const artistsRouter = {
   /** Chartmetric のアーティストを名前で探す（候補を返すだけ） */
   searchChartmetric: employeeProcedure.input(z.object({ q: z.string().trim().min(1) })).handler(({ input }) => searchChartmetricArtists(input.q)),
 
+  /** 現在地に使う数値（月間リスナー・作品数・直近1年の曲数）を取る。アーティストを登録する前でも使える（保存はしない） */
+  currentNumbers: employeeProcedure.input(z.object({ chartmetricId: z.number().int().positive() })).handler(({ input }) => fetchCurrentNumbers(input.chartmetricId)),
+
+  /** 似たアーティストの月間リスナーの推移。目標の候補は画面側で計算する（src/lib/domain/growth.ts） */
+  growthPeers: employeeProcedure.input(z.object({ chartmetricId: z.number().int().positive() })).handler(({ input }) => fetchPeers(input.chartmetricId)),
+
   /** Chartmetric のどのアーティストかを設定する（null で解除） */
   linkChartmetric: employeeProcedure
-    .input(z.object({ artistId: z.string(), chartmetric: z.object({ id: z.number().int().positive(), name: z.string().min(1) }).nullable() }))
+    .input(z.object({ artistId: z.string(), chartmetric: chartmetricLink.nullable() }))
     .handler(async ({ input, context }) => {
       const changed = await mutateArtist(context.supabase, input.artistId, (a) => {
         const before = a.plan.chartmetric?.id;
         if (input.chartmetric) a.plan.chartmetric = input.chartmetric;
         else delete a.plan.chartmetric;
-        return before !== input.chartmetric?.id;
+        if (before === input.chartmetric?.id) return false;
+        delete a.plan.listenersPath; // 前のアーティストと比べて出した案なので残さない
+        return true;
       });
       if (changed) await clearMetrics(context.supabase, input.artistId);
       return { ok: true };
@@ -226,6 +246,8 @@ export const artistsRouter = {
           z.object({ id: pillarKey, name: z.string().min(1), goal: z.string(), kpis: z.array(z.object({ label: z.string().min(1), base: z.number(), now: z.number(), target: z.number(), unit: z.string() })) }),
         ),
         steps: z.array(z.object({ label: z.string().min(1), text: z.string(), focus: z.array(pillarKey) })).min(1),
+        /** 省略すると、いまのものを残す */
+        listenersPath: listenersPathSchema.optional(),
         reason: z.string().optional(),
       }),
     )
@@ -235,6 +257,7 @@ export const artistsRouter = {
         const wasConfirmed = a.plan.status === "確定";
         a.plan.vision = input.vision;
         a.plan.pillars = input.pillars;
+        if (input.listenersPath) a.plan.listenersPath = input.listenersPath;
         // ステップの数が減ったときは、構想中の企画を範囲内に寄せる
         a.plan.steps = input.steps;
         a.plan.ideas = a.plan.ideas.map((x) => ({ ...x, step: Math.min(x.step, input.steps.length - 1) }));
