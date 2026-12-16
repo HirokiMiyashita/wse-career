@@ -179,6 +179,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
   function applyInterview(r: InterviewResult) {
     setF((x) => ({
       ...x,
+      name: x.name.trim() ? x.name : r.name.trim(),
       role: x.role || r.role,
       base: x.base || r.base,
       memo: { want: x.memo.want || r.want, worry: x.memo.worry || r.worry },
@@ -187,6 +188,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
       interview: { summary: r.summary, source: r.source },
       portfolio: { core: r.core, persona: r.persona, values: r.values, keywords: r.keywords },
     }));
+    setError(null);
     toast("インタビューから下書きを作りました。各ステップで確認・修正してください");
   }
 

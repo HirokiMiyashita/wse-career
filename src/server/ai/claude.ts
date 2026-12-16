@@ -123,6 +123,7 @@ const interviewSchema = z.object({
   want: z.string().describe("本人が大事にしたいこと（ヒアリングメモ用。1〜3文）"),
   worry: z.string().describe("不安・課題に感じていること（ヒアリングメモ用。1〜3文）。語られていなければ空文字"),
   visionIdeas: z.array(z.string()).describe("目指す姿の案を3つ。売上ではなく、本人がどんなアーティストになっているかを1文で"),
+  name: z.string().describe("インタビューを受けたアーティスト本人の活動名。書かれている表記のまま。ファイル名からも判断してよい。分からなければ空文字"),
   role: z.string().describe("活動内容（例：ラッパー／トラックメイカー）。分からなければ空文字"),
   base: z.string().describe("活動の拠点の地名。分からなければ空文字"),
 });
@@ -130,7 +131,7 @@ export type InterviewDraft = z.infer<typeof interviewSchema>;
 
 export async function readInterview(input: { file?: File; text?: string; artistName?: string; horizon?: string }): Promise<InterviewDraft> {
   const blocks: DocBlock[] = [];
-  if (input.file) blocks.push(await fileToBlock(input.file));
+  if (input.file) blocks.push(await fileToBlock(input.file), { type: "text", text: `ファイル名：${input.file.name}` });
   if (input.text?.trim()) blocks.push({ type: "text", text: `【インタビュー】\n${input.text.trim()}` });
   if (!blocks.length) throw new ORPCError("BAD_REQUEST", { message: "インタビューの文章を貼り付けるか、ファイルを選んでください" });
   blocks.push({
