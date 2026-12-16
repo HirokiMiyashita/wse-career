@@ -5,6 +5,7 @@ import { ARTIST_COLORS } from "@/lib/domain/constants";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
 import { readInterview } from "@/server/ai/claude";
+import { latestSpotifyListeners, searchChartmetricArtists } from "@/server/chartmetric";
 import { authedProcedure, employeeProcedure } from "../base";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
@@ -181,6 +182,29 @@ export const artistsRouter = {
         return { ok: true };
       }),
     ),
+
+  /** Chartmetric のアーティストを名前で探す（候補を返すだけ） */
+  searchChartmetric: employeeProcedure.input(z.object({ q: z.string().trim().min(1) })).handler(({ input }) => searchChartmetricArtists(input.q)),
+
+  /** Chartmetric のどのアーティストかを設定する（null で解除） */
+  linkChartmetric: employeeProcedure
+    .input(z.object({ artistId: z.string(), chartmetric: z.object({ id: z.number().int().positive(), name: z.string().min(1) }).nullable() }))
+    .handler(({ input, context }) =>
+      mutateArtist(context.supabase, input.artistId, (a) => {
+        if (input.chartmetric) a.plan.chartmetric = input.chartmetric;
+        else delete a.plan.chartmetric;
+        return { ok: true };
+      }),
+    ),
+
+  /** 月間リスナーの最新値を Chartmetric から取る（保存はしない。画面で確認して updateKpis で保存する） */
+  fetchListeners: employeeProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => {
+    const a = await getArtist(context.supabase, input.artistId);
+    if (!a.plan.chartmetric) throw new ORPCError("BAD_REQUEST", { message: "先に Chartmetric のアーティストを選んでください" });
+    const latest = await latestSpotifyListeners(a.plan.chartmetric.id);
+    if (!latest) throw new ORPCError("NOT_FOUND", { message: "Chartmetric に最近30日の月間リスナーがありません" });
+    return latest;
+  }),
 
   /** プランの見直し：目指す姿・柱・ステップを変える。確定済みのプランは下書きに戻し、本人＋WSの合意を取り直す */
   updatePlan: authedProcedure

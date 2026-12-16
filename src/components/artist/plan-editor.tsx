@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
-import type { Artist, PillarKey } from "@/lib/domain/types";
+import { isListenersKpi, type Artist, type PillarKey } from "@/lib/domain/types";
+import { ChartmetricFetch } from "@/components/artist/chartmetric-fetch";
 import { Modal } from "@/components/app/overlay";
 import { Note } from "@/components/app/ui";
 import { useAction } from "@/components/app/use-action";
@@ -46,6 +47,9 @@ export function KpiButton({ artist }: { artist: Artist }) {
             </>
           }
         >
+          {rows.some(isListenersKpi) && (
+            <ChartmetricFetch artist={artist} onFetch={(n) => setValues((v) => ({ ...v, ...Object.fromEntries(rows.filter(isListenersKpi).map((r) => [`${r.pillarId}:${r.label}`, n])) }))} />
+          )}
           <div className="space-y-1.5">
             {rows.map((r) => (
               <label key={`${r.pillarId}:${r.label}`} className="flex items-center gap-2 text-[13px]">

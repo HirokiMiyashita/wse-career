@@ -27,6 +27,8 @@ export interface Kpi {
   target: number;
   unit: string;
 }
+/** Chartmetric の月間リスナー（人数）をそのまま入れられる指標か */
+export const isListenersKpi = (k: Pick<Kpi, "label" | "unit">) => k.label.includes("月間リスナー") && k.unit === "人";
 export interface Pillar {
   id: PillarKey;
   name: string;
@@ -71,6 +73,8 @@ export interface CareerPlan {
   interview?: Interview;
   /** ポートフォリオ：アーティストとしての核をまとめたもの（自社のブランディングにも使う） */
   portfolio?: Portfolio;
+  /** Chartmetric のどのアーティストか（同名の別人がいるため、人が候補から選んだもの） */
+  chartmetric?: { id: number; name: string };
 }
 export interface Interview {
   summary: string;

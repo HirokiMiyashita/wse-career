@@ -1,0 +1,101 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { client } from "@/lib/orpc/client";
+import type { Artist } from "@/lib/domain/types";
+import { useToast } from "@/components/app/overlay";
+import { Button } from "@/components/ui/button";
+
+type Candidate = Awaited<ReturnType<typeof client.artists.searchChartmetric>>[number];
+const people = (n: number | null) => (n === null ? "不明" : `${n.toLocaleString("ja-JP")}人`);
+
+/** Chartmetric から月間リスナーの最新値を取り、入力欄に入れる（保存は「更新する」を押したとき） */
+export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch: (listeners: number) => void }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [linked, setLinked] = useState(artist.plan.chartmetric ?? null);
+  const [q, setQ] = useState(artist.name);
+  const [candidates, setCandidates] = useState<Candidate[] | null>(null);
+  const [fetched, setFetched] = useState<{ value: number; date: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast(`エラー：${e instanceof Error ? e.message : "取得できませんでした"}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const search = () => run(async () => setCandidates(await client.artists.searchChartmetric({ q })));
+  const link = (next: { id: number; name: string } | null) =>
+    run(async () => {
+      await client.artists.linkChartmetric({ artistId: artist.id, chartmetric: next });
+      setLinked(next);
+      setCandidates(null);
+      setFetched(null);
+      router.refresh();
+    });
+  const fetchLatest = () =>
+    run(async () => {
+      const r = await client.artists.fetchListeners({ artistId: artist.id });
+      setFetched(r);
+      onFetch(r.value);
+    });
+
+  return (
+    <div className="mb-3 rounded-lg border bg-slate-50 p-3 text-[12.5px]">
+      {linked ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="min-w-0 flex-1">
+            Chartmetric：
+            <a href={`https://app.chartmetric.com/artist/${linked.id}`} target="_blank" rel="noreferrer" className="font-medium underline">
+              {linked.name}
+            </a>
+            <button type="button" disabled={busy} onClick={() => link(null)} className="ml-2 text-muted-foreground hover:underline">
+              選び直す
+            </button>
+          </span>
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={fetchLatest}>
+            {busy ? "取得中…" : "最新の値を取得"}
+          </Button>
+        </div>
+      ) : (
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (q.trim()) void search();
+          }}
+        >
+          <input aria-label="Chartmetric で探す名前" className="h-8 min-w-0 flex-1 rounded-md border bg-white px-2 outline-none focus:border-primary" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Button type="submit" size="sm" variant="outline" disabled={busy || !q.trim()}>
+            {busy ? "検索中…" : "Chartmetric で探す"}
+          </Button>
+        </form>
+      )}
+      {fetched && (
+        <p className="mt-2 text-muted-foreground">
+          月間リスナー（Spotify・{fetched.date} 時点）：<b className="text-foreground">{people(fetched.value)}</b>。下の欄に入れました。確認して「更新する」を押すと保存します。
+        </p>
+      )}
+      {!linked && candidates && (
+        <div className="mt-2 space-y-1">
+          <p className="text-muted-foreground">{candidates.length ? "同じ名前の別人に注意して選んでください。" : "見つかりませんでした。別の表記で探してください。"}</p>
+          {candidates.map((c) => (
+            <button key={c.id} type="button" disabled={busy} onClick={() => link({ id: c.id, name: c.name })} className="flex w-full items-center gap-2 rounded-md border bg-white px-2 py-1.5 text-left hover:border-primary">
+              {/* 外部の画像をそのまま小さく出すだけなので next/image は使わない */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {c.imageUrl ? <img src={c.imageUrl} alt="" className="size-8 rounded-full object-cover" /> : <span className="size-8 rounded-full bg-slate-200" />}
+              <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+              <span className="text-muted-foreground">月間リスナー {people(c.listeners)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
