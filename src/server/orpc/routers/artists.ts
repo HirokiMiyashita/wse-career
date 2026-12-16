@@ -4,7 +4,7 @@ import { addDays, today } from "@/lib/domain/calc";
 import { ARTIST_COLORS } from "@/lib/domain/constants";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
-import { readInterview } from "@/server/ai/claude";
+import { adviseGrowth, readInterview } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, latestSpotifyListeners, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, syncMetrics } from "@/server/metrics";
 import { authedProcedure, employeeProcedure } from "../base";
@@ -14,8 +14,9 @@ const scopeLevel = z.enum(["提供", "個別協議", "担当外"]);
 const interviewSchema = z.object({ summary: z.string(), source: z.string() });
 const portfolioSchema = z.object({ core: z.string(), persona: z.string(), values: z.array(z.string()), keywords: z.array(z.string()) });
 const pathPoint = z.object({ date: z.iso.date(), value: z.number().nonnegative() });
+const scenarioKey = z.enum(["steady", "standard", "stretch"]);
 const listenersPathSchema = z.object({
-  scenario: z.enum(["steady", "standard", "stretch"]),
+  scenario: scenarioKey,
   base: pathPoint,
   points: z.array(pathPoint).min(1),
   basis: z.object({ peers: z.array(z.string()), counts: z.array(z.number().int()), computedAt: z.iso.date() }),
@@ -204,6 +205,22 @@ export const artistsRouter = {
 
   /** 似たアーティストの月間リスナーの推移。目標の候補は画面側で計算する（src/lib/domain/growth.ts） */
   growthPeers: employeeProcedure.input(z.object({ chartmetricId: z.number().int().positive() })).handler(({ input }) => fetchPeers(input.chartmetricId)),
+
+  /** 計算済みの3案から、本人に合うものを AI がすすめる（選ぶのは人。保存はしない） */
+  adviseGrowth: employeeProcedure
+    .input(
+      z.object({
+        artistName: z.string(),
+        listeners: z.number().positive(),
+        proposals: z.array(z.object({ scenario: scenarioKey, points: z.array(pathPoint).min(1) })).length(3),
+        vision: z.string(),
+        purpose: z.string(),
+        interview: z.string(),
+        want: z.string(),
+        worry: z.string(),
+      }),
+    )
+    .handler(({ input }) => adviseGrowth(input)),
 
   /** Chartmetric のどのアーティストかを設定する（null で解除） */
   linkChartmetric: employeeProcedure

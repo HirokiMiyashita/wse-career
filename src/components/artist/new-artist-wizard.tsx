@@ -581,7 +581,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
                 <b>月間リスナーの目標を、データから選ぶ</b>
                 <div className="mb-3 text-[12.5px] text-slate-500">選ぶと、下の「月間リスナー」の目標と、月ごとの目標が入ります。目標はあとから直せます。</div>
                 {f.chartmetric ? (
-                  <GrowthPicker chartmetricId={f.chartmetric.id} listeners={num(f.now.listeners)} horizonYear={horizonYear} set={f.peerSet} onSet={(peerSet) => set({ peerSet })} path={f.listenersPath} onPick={pickPath} />
+                  <GrowthPicker chartmetricId={f.chartmetric.id} listeners={num(f.now.listeners)} horizonYear={horizonYear} set={f.peerSet} onSet={(peerSet) => set({ peerSet })} path={f.listenersPath} onPick={pickPath} about={{ artistName: f.name, vision: f.vision, purpose: f.purpose, interview: f.interview?.summary ?? "", ...f.memo }} />
                 ) : (
                   <Button variant="outline" onClick={() => setStep(1)}>
                     先に「現在地」で Chartmetric の本人を選ぶ

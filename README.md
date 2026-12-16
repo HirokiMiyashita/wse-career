@@ -63,7 +63,7 @@ src/components/{home,artist,project,approvals}/   画面ごとの部品
 - **データは Supabase に保存**（`supabase/migrations/20261123100000_business_data.sql`）。アーティストと企画は中身を jsonb で持ち、`src/server/repo.ts` の `mutateArtist` / `mutateProject` が version を確認して保存する（同時編集の上書きを防ぐ）。
   ローカルのサンプルデータは `supabase/seed.sql`（`npx tsx scripts/generate-seed.ts` で `src/server/store/seed.ts` から生成）。本番には入らない。
 - **AI は試作版**。決まった質問に答え、進め方の案は標準テンプレート（`src/server/store/plan-generator.ts`）から作る。`routers/ai.ts` で LLM API を呼び、同じ `AiBlock` 形式で返せば画面はそのまま使える。
-- **Claude を使う読み取り**（`src/server/ai/claude.ts`、モデルは `claude-opus-5-5`、`ANTHROPIC_API_KEY` が必要）。結果はどれも「案」で、画面で確認・修正してから保存する。読み取りは従業員だけが使える（`employeeProcedure`）。
+- **Claude を使う読み取り**（`src/server/ai/claude.ts`、モデルは `ANTHROPIC_MODEL`、省略時は `claude-opus-5-5`、`ANTHROPIC_API_KEY` が必要）。結果はどれも「案」で、画面で確認・修正してから保存する。読み取りは従業員だけが使える（`employeeProcedure`）。
   - **予算の内訳**：予算の項目の「明細を読み込む」で、納品後の明細書・請求書（PDF・画像）から内訳（内容・依頼先・金額）を作る。「手で入力」もできる。内訳は `BudgetLine.breakdown` に入り、項目の「▸ 内訳」で開く。振り返りのための記録なので、企画の段階に関係なく保存でき、予算・発注済み・支払済みの金額は変えない。予算画面の右側に、ほかの企画で記録した同じ費目の内訳が出る（次に予算を組むときの参考）。
   - **インタビュー**：アーティストを追加する最初の画面、またはポートフォリオの「インタビューを取り込む」で、インタビュー（貼り付け・PDF・テキスト）から「何のために音楽をやっているか」・ヒアリングメモ・目指す姿の案・ポートフォリオの下書きを作る。「何のために音楽をやっているか」（`CareerPlan.purpose`）は、目指す姿と並べてキャリアプランの画面と本人のページの一番上に出る。ポートフォリオの編集では本人の合意は取り直さない。
 - **Chartmetric から月間リスナーを取得**（`src/server/chartmetric.ts`、`CHARTMETRIC_REFRESH_TOKEN` が必要）。「現在地を更新」で、最初に Chartmetric のアーティストを候補から選び（`CareerPlan.chartmetric`）、「最新の値を取得」で Spotify の月間リスナーを欄に入れる。確認して「更新する」を押すまで保存しない。対象は名前に「月間リスナー」を含み単位が「人」の指標。1リクエストごとに料金（$0.01〜）がかかるため、従業員だけが使える。

@@ -108,6 +108,7 @@ export function PlanEditor({ artist }: { artist: Artist }) {
               set={peerSet}
               onSet={setPeerSet}
               path={path}
+              about={{ artistName: artist.name, vision, purpose: pl.purpose ?? "", interview: pl.interview?.summary ?? "", want: pl.memo?.want ?? "", worry: pl.memo?.worry ?? "" }}
               onPick={(next) => {
                 setPath(next);
                 const target = next.points[next.points.length - 1].value;

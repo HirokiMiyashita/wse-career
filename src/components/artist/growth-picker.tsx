@@ -16,6 +16,17 @@ export interface PeerSet {
   excluded: number[];
 }
 
+/** AI が案をすすめるときに読む、本人についての情報 */
+export interface AboutArtist {
+  artistName: string;
+  vision: string;
+  purpose: string;
+  interview: string;
+  want: string;
+  worry: string;
+}
+type Advice = Awaited<ReturnType<typeof client.artists.adviseGrowth>>;
+
 const monthLabel = (m: string) => `${Number(m.slice(0, 4))}年${Number(m.slice(5))}月`;
 const STATUS: Record<PeerGrowth["status"], (p: PeerGrowth) => string> = {
   compared: (p) => `${monthLabel(p.reached!)}に同じ規模`,
@@ -25,7 +36,7 @@ const STATUS: Record<PeerGrowth["status"], (p: PeerGrowth) => string> = {
 };
 
 /** 月間リスナーの目標を、似たアーティストの実際の伸び方から3案出して選ぶ */
-export function GrowthPicker({ chartmetricId, listeners, horizonYear, set, onSet, path, onPick }: {
+export function GrowthPicker({ chartmetricId, listeners, horizonYear, set, onSet, path, onPick, about }: {
   chartmetricId: number;
   listeners: number;
   horizonYear: number;
@@ -33,9 +44,12 @@ export function GrowthPicker({ chartmetricId, listeners, horizonYear, set, onSet
   onSet: (s: PeerSet) => void;
   path: ListenersPath | null;
   onPick: (p: ListenersPath) => void;
+  about: AboutArtist;
 }) {
   const toast = useToast();
   const [loading, setLoading] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [answer, setAnswer] = useState<{ key: string; advice: Advice } | null>(null);
   const loaded = set?.chartmetricId === chartmetricId ? set : null;
 
   async function load() {
@@ -72,6 +86,21 @@ export function GrowthPicker({ chartmetricId, listeners, horizonYear, set, onSet
       points: p.points,
       basis: { peers: r.peers.filter((x) => x.status === "compared").map((x) => x.name), counts: r.counts, computedAt: from },
     });
+  const question = { ...about, listeners, proposals: r.proposals };
+  const key = JSON.stringify(question);
+  // 案や本人の情報が変わったら、前のおすすめは出さない
+  const advice = answer?.key === key ? answer.advice : null;
+  const canAsk = [about.purpose, about.interview, about.want, about.worry].some((x) => x.trim());
+  async function ask() {
+    setAsking(true);
+    try {
+      setAnswer({ key, advice: await client.artists.adviseGrowth(question) });
+    } catch (e) {
+      toast(`エラー：${e instanceof Error ? e.message : "聞けませんでした"}`);
+    } finally {
+      setAsking(false);
+    }
+  }
   const guessedFrom = Number(from.slice(0, 4)) + r.reliableYears;
 
   return (
@@ -92,13 +121,14 @@ export function GrowthPicker({ chartmetricId, listeners, horizonYear, set, onSet
                   type="button"
                   aria-pressed={on}
                   onClick={() => pick(p)}
-                  className={cn("rounded-lg border bg-white p-3 text-left transition", on ? "border-primary ring-[3px] ring-accent" : "hover:border-indigo-300")}
+                  className={cn("flex flex-col justify-start rounded-lg border bg-white p-3 text-left transition *:w-full", on ? "border-primary ring-[3px] ring-accent" : "hover:border-indigo-300")}
                 >
                   <div className="flex items-baseline justify-between gap-2">
                     <b className="text-[14px]">{s.label}</b>
                     {on && <span className="text-[11.5px] font-semibold text-primary">✓ 選択中</span>}
                   </div>
                   <div className="text-[11.5px] text-slate-500">{s.hint}</div>
+                  {advice?.scenario === p.scenario && <div className="mt-1 text-[11.5px] font-semibold text-accent-foreground">AIのおすすめ</div>}
                   <dl className="mt-2 space-y-0.5 text-[12.5px]">
                     {p.points.map((x) => (
                       <div key={x.date} className="flex justify-between gap-2">
@@ -120,6 +150,27 @@ export function GrowthPicker({ chartmetricId, listeners, horizonYear, set, onSet
             {r.reliableYears < r.counts.length && horizonYear > guessedFrom && `* ${guessedFrom + 1}年以降は比べられる人が${MIN_PEERS}人に満たないため、伸びを前の年の半分に抑えた推定です。`}
             人数が少ないので目安として使ってください。
           </p>
+          {advice ? (
+            <Note tone="primary" className="mt-3">
+              <b>AIのおすすめ：{SCENARIOS.find((s) => s.key === advice.scenario)?.label}</b>
+              <p className="mt-1">{advice.reason}</p>
+              <p className="mt-1">{advice.whyNot}</p>
+              <div className="mt-2 font-semibold">確かめておくこと</div>
+              <ul className="list-disc pl-5">
+                {advice.conditions.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs">案を決めるのはマネージャーと本人です。上の3つから選んでください。</p>
+            </Note>
+          ) : (
+            <div className="mt-3 flex flex-wrap items-center gap-2.5">
+              <Button type="button" variant="outline" size="sm" disabled={asking || !canAsk} onClick={ask}>
+                {asking ? "考えています…" : "本人に合う案をAIに聞く"}
+              </Button>
+              <span className="text-xs text-muted-foreground">{canAsk ? "インタビューやヒアリングメモと照らして、1つすすめます（数字は変えません）" : "インタビューかヒアリングメモを入れると使えます"}</span>
+            </div>
+          )}
         </>
       )}
       <details className="mt-2 text-[12.5px]">

@@ -3,13 +3,15 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
+import { SCENARIOS, type Proposal } from "@/lib/domain/growth";
 
 /**
- * Claude を使った読み取り（明細書・請求書の内訳、アーティストのインタビュー）。
+ * Claude を使った読み取り（明細書・請求書の内訳、アーティストのインタビュー）と、目標の案のおすすめ。
  * 認証は ANTHROPIC_API_KEY（サーバー専用）。結果はすべて「案」で、人が確認してから保存する。
  */
 
-const MODEL = "claude-opus-5-5";
+/** 使うモデル。ANTHROPIC_MODEL で変えられる */
+const MODEL = process.env.ANTHROPIC_MODEL?.trim() || "claude-opus-5-5";
 /** 1回に読み込めるファイルの上限（API のリクエスト上限 32MB に対して、base64 で膨らむ分の余裕を見る） */
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
@@ -144,6 +146,59 @@ export async function readInterview(input: { file?: File; text?: string; artistN
       "数値の目標は作りません。",
     ].join("\n"),
     blocks,
+    "medium",
+  );
+}
+
+/* ---------- 月間リスナーの目標のおすすめ ---------- */
+
+const growthAdviceSchema = z.object({
+  scenario: z.enum(["steady", "standard", "stretch"]).describe("本人に一番合う案。堅実=steady、標準=standard、挑戦=stretch"),
+  reason: z.string().describe("その案が本人に合う理由。本人の言葉や状況を根拠に、2〜3文"),
+  whyNot: z.string().describe("ほかの2案をすすめない理由。1〜2文"),
+  conditions: z.array(z.string()).describe("この案を実現するために、本人とマネージャーが確かめておくこと。2〜3個、それぞれ1文"),
+});
+export type GrowthAdvice = z.infer<typeof growthAdviceSchema>;
+
+export interface GrowthAdviceInput {
+  artistName: string;
+  listeners: number;
+  proposals: Proposal[];
+  vision: string;
+  purpose: string;
+  interview: string;
+  want: string;
+  worry: string;
+}
+
+/** 計算済みの3案から、本人に合うものを1つすすめる。数字は渡したものだけを使わせ、作らせない */
+export async function adviseGrowth(input: GrowthAdviceInput): Promise<GrowthAdvice> {
+  const plans = input.proposals.map((p) => {
+    const s = SCENARIOS.find((x) => x.key === p.scenario);
+    return `- ${s?.label}（${p.scenario}・${s?.hint}）：${p.points.map((x) => `${x.date.slice(0, 4)}年末 ${x.value.toLocaleString("ja-JP")}人`).join("、")}`;
+  });
+  const about = [
+    ["目指す姿", input.vision],
+    ["何のために音楽をやっているか", input.purpose],
+    ["本人が大事にしたいこと", input.want],
+    ["不安・課題", input.worry],
+    ["インタビューの要約", input.interview],
+  ].filter(([, v]) => v.trim());
+  return ask(
+    growthAdviceSchema,
+    [
+      "あなたは音楽事務所のマネージャーと一緒に、所属アーティストのキャリアプランを作ります。",
+      "Spotify の月間リスナーの目標として、似たアーティストの実際の伸び方から計算した3つの案があります。本人の考えや状況に照らして、一番合う案を1つすすめてください。決めるのはマネージャーと本人です。",
+      "数字は渡したものだけを使い、新しい目標値・割合・動員数などを作らないでください。本人が語っていないことを、語ったように書かないでください。",
+      "高い案が良い案とは限りません。制作のペース、続けられるか、本人が大事にしていることと合うかで選びます。判断の材料が少ないときは、そのことを reason に書いてください。",
+      "文章には steady などの英語の名前を使わず、堅実・標準・挑戦と書きます。",
+    ].join("\n"),
+    [
+      {
+        type: "text",
+        text: [`アーティスト：${input.artistName}`, `いまの月間リスナー：${input.listeners.toLocaleString("ja-JP")}人`, "", "【3つの案】", ...plans, "", ...about.map(([k, v]) => `【${k}】\n${v}\n`)].join("\n"),
+      },
+    ],
     "medium",
   );
 }
