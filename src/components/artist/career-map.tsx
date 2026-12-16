@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { formatKpi, formatNow, kpiProgress, md, pillarProgress, today } from "@/lib/domain/calc";
+import { currentStep, formatKpi, formatNow, kpiProgress, md, pillarProgress, today } from "@/lib/domain/calc";
 import { monthlyTargets } from "@/lib/domain/growth";
 import { isListenersKpi, type Artist, type Idea, type Milestone, type PillarKey } from "@/lib/domain/types";
 import { Bar, PhasePill, Pill, Tag } from "@/components/app/ui";
@@ -26,6 +26,7 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
   const pl = artist.plan;
   const [pillar, setPillar] = useState<PillarKey | null>(null);
   const [dialog, setDialog] = useState<{ step: number; idea?: Idea } | null>(null);
+  const cur = currentStep(pl.steps, today());
   const pname = (k: PillarKey) => pl.pillars.find((p) => p.id === k)?.name ?? k;
   const listenersTarget = pl.pillars.flatMap((p) => p.kpis).find(isListenersKpi)?.target;
   const monthTarget = pl.listenersPath && listenersTarget !== undefined ? monthlyTargets(pl.listenersPath, listenersTarget).find((m) => m.month >= today().slice(0, 7)) : undefined;
@@ -77,11 +78,11 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
       </h2>
       <div className="grid items-start gap-3.5" style={{ gridTemplateColumns: `repeat(${Math.min(pl.steps.length, 3)}, minmax(0, 1fr))` }}>
         {pl.steps.map((s, i) => (
-          <div key={i} className={cn("min-h-52 rounded-xl p-3", i === 0 ? "bg-indigo-50" : "bg-slate-100")}>
+          <div key={i} className={cn("min-h-52 rounded-xl p-3", i === cur ? "bg-indigo-50" : "bg-slate-100")}>
             <div className="px-1.5 pb-3 pt-1">
               <div className="flex items-center gap-2 text-[15px] font-bold">
                 {s.label}
-                {i === 0 && <Pill tone="prog">いまここ</Pill>}
+                {i === cur && <Pill tone="prog">いまここ</Pill>}
               </div>
               <div className="mt-1 text-[13px] leading-relaxed text-slate-600">{s.text}</div>
               <div className="mt-2 flex flex-wrap gap-1">

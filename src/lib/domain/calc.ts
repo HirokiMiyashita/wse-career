@@ -1,6 +1,6 @@
 import { DEFAULT_BENCHMARKS, type Benchmarks } from "./constants";
 import type { Audience } from "./chartmetric";
-import type { Change, Kpi, Pillar, Project, Task } from "./types";
+import type { Change, Kpi, Pillar, Project, Step, Task } from "./types";
 
 /* ---------- 日付（"YYYY-MM-DD" 文字列で扱う） ---------- */
 export function parseDate(s: string) {
@@ -86,6 +86,19 @@ export function setKpiNow(k: Kpi, value: number) {
     delete k.unset;
   }
   k.now = value;
+}
+/** ステップの始まりの日。「2028」「2027–28」「2026後半」「2026年4月〜」のような名前から読む。読めなければ null */
+function stepStart(label: string): string | null {
+  const m = label.normalize("NFKC").match(/(20\d{2})年?\s*(?:(後半)|(\d{1,2})月)?/);
+  if (!m) return null;
+  return `${m[1]}-${m[2] ? "07" : (m[3] ?? "1").padStart(2, "0")}-01`;
+}
+/** いまの時期にあたるステップ。始まっているもののうち最後のもの（どれも始まっていない・読めないときは最初） */
+export function currentStep(steps: Step[], now: string): number {
+  return Math.max(0, steps.findLastIndex((s) => {
+    const start = stepStart(s.label);
+    return start !== null && start <= now;
+  }));
 }
 export const formatKpi = (v: number, unit: string) => (unit === "万円" ? `${v > 0 ? "+" : ""}${v}万円` : `${fmt(v)}${unit}`);
 /** 指標の「いま」の表示 */

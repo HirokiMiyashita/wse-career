@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { api } from "@/lib/orpc/server";
-import { diffDays, isLate, md, openMilestones, pillarProgress, today, weekday, ymd } from "@/lib/domain/calc";
+import { currentStep, diffDays, isLate, md, openMilestones, pillarProgress, today, weekday, ymd } from "@/lib/domain/calc";
 import { ArtistAvatar, Bar, PageHeader, Panel, Pill, Tag } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
 import { NewProjectButton } from "@/components/project/new-project-dialog";
@@ -65,7 +65,7 @@ export default async function DashboardPage() {
                 </Tag>
               </div>
               <div className="mb-1 mt-3 font-semibold leading-relaxed">{pl.vision}</div>
-              <div className="mb-1.5 text-[11.5px] text-muted-foreground">いまのステップ：{pl.steps[0]?.text}</div>
+              <div className="mb-1.5 text-[11.5px] text-muted-foreground">いまのステップ：{pl.steps[currentStep(pl.steps, now)]?.text}</div>
               {pl.pillars.map((p) => {
                 const v = Math.round(pillarProgress(p) * 100);
                 return (

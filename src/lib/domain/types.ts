@@ -58,6 +58,8 @@ export interface CareerReview {
   summary: string;
   decisions: string[];
   nextActions: string[];
+  /** このレビューで振り返りを扱った企画 */
+  projects?: string[];
 }
 export interface CareerPlan {
   /** 例: "2029年末" */

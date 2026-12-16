@@ -1,20 +1,43 @@
-import { formatNow, isLate, pillarProgress, progress } from "./calc";
+import { currentStep, formatNow, isLate, pillarProgress, progress } from "./calc";
+import { kpiUpdates } from "./chartmetric";
 import { PHASES } from "./constants";
 import type { Approval, Artist, Project } from "./types";
 
-/** キャリアレビューの議題を、柱・企画・判断待ちから自動で作る */
+/** 振り返りを記録したあと、まだキャリアレビューで扱っていない企画 */
+export function unreviewedProjects(artist: Artist, projects: Project[]): Project[] {
+  // プランの策定・見直しの記録では、企画の振り返りを扱っていない
+  const reviews = artist.plan.reviews.filter((r) => !r.kind.includes("プラン"));
+  return projects.filter((p) => {
+    const recordedAt = p.review?.recordedAt;
+    if (p.artistId !== artist.id || p.phase < 5 || !recordedAt) return false;
+    // 扱った企画を残していない古いレビューは、日付で判断する
+    return !reviews.some((r) => (r.projects ? r.projects.includes(p.id) : recordedAt <= r.date));
+  });
+}
+
+/** キャリアレビューの議題を、振り返り・柱・企画・判断待ちから自動で作る */
 export function buildAgenda(artist: Artist, projects: Project[], approvals: Approval[], now: string): string[] {
+  const pl = artist.plan;
   const items: string[] = [];
-  artist.plan.pillars.forEach((p) =>
+  unreviewedProjects(artist, projects).forEach((p) => {
+    const r = p.review!;
+    const results = r.kpis.filter((k) => k.result !== "未入力").map((k) => `${k.label} ${k.result}・${k.verdict}`);
+    items.push(`振り返り「${p.title}」：${results.join("、") || "結果は未入力"}${r.next.length ? `。次に活かすこと：${r.next.join("／")}` : ""}`);
+  });
+  pl.pillars.forEach((p) =>
     items.push(`柱「${p.name}」の進み具合：${Math.round(pillarProgress(p) * 100)}%（${p.kpis.map((k) => `${k.label} ${formatNow(k)}`).join("、")}）`),
   );
-  projects
-    .filter((p) => p.artistId === artist.id && p.phase < 5)
-    .forEach((p) => {
-      const late = p.tasks.filter((t) => isLate(t, now)).length;
-      items.push(`企画「${p.title}」：${PHASES[p.phase]}・進捗${progress(p)}%${late ? `・遅れ${late}件` : ""}`);
-    });
+  const updates = kpiUpdates(pl);
+  if (updates.length) items.push(`Chartmetric の値と違う指標：${updates.map((u) => `${u.label} ${u.from} → ${u.to}`).join("、")}`);
+  const cur = currentStep(pl.steps, now);
+  const active = projects.filter((p) => p.artistId === artist.id && p.phase < 5);
+  active.forEach((p) => {
+    const late = p.tasks.filter((t) => isLate(t, now)).length;
+    const behind = p.step < cur ? `・前の時期（${pl.steps[p.step]?.label}）の企画` : "";
+    items.push(`企画「${p.title}」：${PHASES[p.phase]}・進捗${progress(p)}%${late ? `・遅れ${late}件` : ""}${behind}`);
+  });
+  if (!active.some((p) => p.step >= cur)) items.push(`いまのステップ（${pl.steps[cur]?.label}：${pl.steps[cur]?.text}）で進めている企画がないため、次の企画を決める`);
   approvals.filter((a) => !(a.ws && a.artist) && a.artistId === artist.id).forEach((a) => items.push(`本人と決めること：${a.title}`));
-  if (artist.plan.ideas.length) items.push(`構想中の企画（${artist.plan.ideas.map((i) => i.title).join("／")}）の扱い`);
+  if (pl.ideas.length) items.push(`構想中の企画（${pl.ideas.map((i) => i.title).join("／")}）の扱い`);
   return items;
 }

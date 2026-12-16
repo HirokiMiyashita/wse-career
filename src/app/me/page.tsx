@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { api } from "@/lib/orpc/server";
-import { budgetSum, diffDays, openMilestones, formatKpi, formatNow, kpiProgress, md, nextMilestone, pillarProgress, progress, today, weekday, yen, ymd } from "@/lib/domain/calc";
+import { budgetSum, currentStep, diffDays, openMilestones, formatKpi, formatNow, kpiProgress, md, nextMilestone, pillarProgress, progress, today, weekday, yen, ymd } from "@/lib/domain/calc";
 import { PHASES } from "@/lib/domain/constants";
 import type { Approval, Project } from "@/lib/domain/types";
 import { Bar, Pill } from "@/components/app/ui";
@@ -91,7 +91,8 @@ export default async function MePage() {
     .filter((m) => m.date >= now)
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(0, 6);
-  const step = pl.steps[0];
+  const cur = currentStep(pl.steps, now);
+  const step = pl.steps[cur];
 
   return (
     <>
@@ -189,10 +190,10 @@ export default async function MePage() {
         <ol className="relative space-y-3 border-l-2 border-indigo-100 pl-5">
           {pl.steps.map((s, i) => (
             <li key={s.label} className="relative">
-              <span className={`absolute -left-[27px] top-1 size-3 rounded-full border-2 ${i === 0 ? "border-primary bg-primary" : "border-indigo-200 bg-white"}`} />
+              <span className={`absolute -left-[27px] top-1 size-3 rounded-full border-2 ${i === cur ? "border-primary bg-primary" : "border-indigo-200 bg-white"}`} />
               <div className="text-[13px] font-bold">
                 {s.label}
-                {i === 0 && <span className="ml-2 text-[11px] font-semibold text-primary">いまここ</span>}
+                {i === cur && <span className="ml-2 text-[11px] font-semibold text-primary">いまここ</span>}
               </div>
               <div className="text-[13px] leading-relaxed text-slate-600">{s.text}</div>
               {mine

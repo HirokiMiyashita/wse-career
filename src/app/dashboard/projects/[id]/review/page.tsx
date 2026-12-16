@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { fmt, ymd } from "@/lib/domain/calc";
+import { unreviewedProjects } from "@/lib/domain/agenda";
 import { chartmetricValue, projectEffects } from "@/lib/domain/chartmetric";
 import { ensureLiveGoal } from "@/lib/domain/plan-generator";
 import { api } from "@/lib/orpc/server";
 import { getProjectOr404 } from "@/server/queries";
 import { Pill } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
+import { NextProjectButton } from "@/components/project/phase-button";
 import { ReleaseEffects } from "@/components/artist/release-effects";
 import { ReviewForm } from "@/components/project/review-form";
 
@@ -67,6 +69,7 @@ export default async function ProjectReviewPage({ params }: { params: Promise<{ 
         </div>
       </section>
     );
+  const waiting = unreviewedProjects(artist, [p]).length > 0;
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <div className="grid content-start gap-4">
@@ -118,6 +121,20 @@ export default async function ProjectReviewPage({ params }: { params: Promise<{ 
         </div>
       </div>
       <div className="grid content-start gap-4">
+        <section className="rounded-xl border bg-card p-5 shadow-xs">
+          <b>次にすること</b>
+          <p className="mb-3 mt-1.5 text-[12.5px] text-slate-500">
+            {waiting ? "この振り返りは、次のキャリアレビューの議題に入っています。本人と話して、ステップや次の企画を決めてください。" : "キャリアレビューで話し終わっています。次の企画に進めます。"}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {waiting && (
+              <Button variant="outline" asChild>
+                <Link href={`/dashboard/artists/${artist.id}/review`}>レビューで話す</Link>
+              </Button>
+            )}
+            <NextProjectButton artist={artist} previous={{ id: p.id, title: p.title, next: r.next }} />
+          </div>
+        </section>
         <section className="rounded-xl border border-indigo-200 bg-card p-5 shadow-xs">
           <b>キャリアプランへの反映</b>
           <div className="mb-2.5 mt-1.5 text-[12.5px] text-slate-500">結果を柱の数値に反映し、次のステップの見直しにつなげます</div>
@@ -127,9 +144,6 @@ export default async function ProjectReviewPage({ params }: { params: Promise<{ 
               {x}
             </div>
           ))}
-          <Button variant="outline" size="sm" className="mt-2.5" asChild>
-            <Link href={`/dashboard/artists/${artist.id}/review`}>レビューを見る</Link>
-          </Button>
         </section>
         <section className="rounded-xl border bg-card p-5 shadow-xs">
           <b>次の企画に活かすこと</b>

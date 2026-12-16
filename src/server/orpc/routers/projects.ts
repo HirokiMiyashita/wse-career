@@ -60,6 +60,8 @@ export const projectsRouter = {
         title: z.string(),
         goals: z.array(z.object({ label: z.string(), now: z.number(), target: z.number(), unit: z.string(), pillar: pillarKey })),
         ideaId: z.string().optional(),
+        /** 振り返りを終えた前の企画。活かすことを、この企画の位置づけに残す */
+        previousId: z.string().optional(),
       }),
     )
     .handler(async ({ input, context }) => {
@@ -67,6 +69,8 @@ export const projectsRouter = {
       const artist = await getArtist(sb, input.artistId);
       const step = artist.plan.steps[input.step] ?? artist.plan.steps[0];
       const id = newId("P");
+      const previous = input.previousId ? await getProject(sb, input.previousId) : null;
+      const lessons = previous?.artistId === artist.id ? (previous.review?.next ?? []) : [];
       const goals: Goal[] = input.goals.map((g, i) => ({ id: `G${i + 1}`, label: g.label, now: g.now, target: g.target, unit: g.unit, due: "未定", basis: "新規企画で設定", pillar: g.pillar }));
       const hasLive = input.types.some((t) => LIVE_TYPES.includes(t));
       if (hasLive) goals.push({ id: `G${goals.length + 1}`, label: "ライブ単体の収支", now: null, target: 0, unit: "円以上", due: "未定", basis: "チケット＋物販 − 会場・制作・物販原価", pillar: "base" });
@@ -90,7 +94,7 @@ export const projectsRouter = {
         planSource: null,
         step: input.step,
         pillars: input.pillars,
-        why: `${step.label}のステップ「${step.text}」のための企画。`,
+        why: `${step.label}のステップ「${step.text}」のための企画。${previous && lessons.length ? `「${previous.title}」の振り返りから活かすこと：${lessons.join("／")}` : ""}`,
       });
       if (input.ideaId) {
         await mutateArtist(sb, artist.id, (a) => {

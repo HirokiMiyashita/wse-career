@@ -1,11 +1,12 @@
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, setKpiNow, today } from "@/lib/domain/calc";
+import { unreviewedProjects } from "@/lib/domain/agenda";
 import { ARTIST_COLORS } from "@/lib/domain/constants";
 import { isHex } from "@/lib/domain/color";
 import { ensureLiveGoal, projectShape } from "@/lib/domain/plan-generator";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
-import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
+import { getArtist, insertApproval, insertArtist, insertProject, listArtists, listProjects, mutateArtist, newId } from "@/server/repo";
 import { adviseGrowth, designPortfolio, draftSteps, draftVisions, readInterview } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, loadTrends, syncMetrics } from "@/server/metrics";
@@ -246,7 +247,9 @@ export const artistsRouter = {
       }),
     )
     .handler(async ({ input, context }) => {
+      const projects = await listProjects(context.supabase);
       await mutateArtist(context.supabase, input.artistId, (a) => {
+      const discussed = unreviewedProjects(a, projects).map((p) => p.id);
       a.plan.reviews.unshift({
         date: today(),
         kind: "キャリアレビュー",
@@ -254,6 +257,7 @@ export const artistsRouter = {
         summary: input.summary || "（まとめ未入力）",
         decisions: input.decisions.length ? input.decisions : ["—"],
         nextActions: input.nextActions.length ? input.nextActions : ["—"],
+        projects: discussed,
       });
       a.plan.nextReview = input.nextReview || addDays(today(), 90);
       });

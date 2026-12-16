@@ -12,7 +12,7 @@ export default async function ArtistReviewPage({ params }: { params: Promise<{ i
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
       <div>
-        <Panel title={`次回レビュー ${ymd(artist.plan.nextReview)}`} hint="議題は柱・企画・判断待ちから自動で作成" action={<ReviewButton artist={artist} agenda={agenda} size="sm" />}>
+        <Panel title={`次回レビュー ${ymd(artist.plan.nextReview)}`} hint="議題は振り返り・柱・企画・判断待ちから自動で作成" action={<ReviewButton artist={artist} agenda={agenda} size="sm" />}>
           <div className="px-5 pb-3 pt-2">
             {agenda.map((x, i) => (
               <div key={x} className="flex gap-2.5 border-b border-slate-100 py-2.5 text-[13px] last:border-b-0">

@@ -30,7 +30,7 @@ export default async function ProjectLayout({ children, params }: { children: Re
           <>
             <AiButton />
             <ChangeButton project={p} />
-            <PhaseButton projectId={p.id} phase={p.phase} hasPlan={p.tasks.length > 0} />
+            <PhaseButton projectId={p.id} phase={p.phase} hasPlan={p.tasks.length > 0} artist={artist} previous={{ id: p.id, title: p.title, next: p.review?.next ?? [] }} />
           </>
         }
       />

@@ -3,14 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
-import { formatKpi, formatNow } from "@/lib/domain/calc";
+import { currentStep, formatKpi, formatNow, today } from "@/lib/domain/calc";
 import type { Artist, Idea, PillarKey } from "@/lib/domain/types";
 import { Modal, useToast } from "@/components/app/overlay";
+import { Note } from "@/components/app/ui";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { TemplateChoices, useTemplates } from "./template-picker";
 
-const TYPES = ["アルバム", "EP", "シングル", "ワンマン", "ツアー", "対バン・イベント"];
+const TYPES = ["アルバム", "EP", "シングル", "ワンマン", "ツアー", "対バン・イベント", "企画ライブ"];
 
 export function openAiPanel() {
   window.dispatchEvent(new CustomEvent("wse:open-ai"));
@@ -28,15 +29,23 @@ export function NewProjectButton({ artists, artistId, label = "＋ 新しい企�
   );
 }
 
+/** 振り返りを終えた前の企画。活かすことを見ながら次の企画を作る */
+export interface PreviousProject {
+  id: string;
+  title: string;
+  next: string[];
+}
+
 /** キャリアプランのステップから企画を作る（4ステップ） */
-export function NewProjectDialog({ artists, artistId, step: initialStep, idea, onClose }: { artists: Artist[]; artistId?: string; step?: number; idea?: Idea; onClose: () => void }) {
+export function NewProjectDialog({ artists, artistId, step: initialStep, idea, previous, onClose }: { artists: Artist[]; artistId?: string; step?: number; idea?: Idea; previous?: PreviousProject; onClose: () => void }) {
   const router = useRouter();
   const toast = useToast();
   const [page, setPage] = useState(0);
   const [aid, setAid] = useState(artistId ?? artists[0]?.id ?? "");
   const artist = artists.find((a) => a.id === aid);
-  const [step, setStep] = useState(idea?.step ?? initialStep ?? 0);
-  const [pillars, setPillars] = useState<PillarKey[]>(idea ? [...idea.pillars] : [...(artist?.plan.steps[initialStep ?? 0]?.focus ?? [])]);
+  const firstStep = idea?.step ?? initialStep ?? (artist ? currentStep(artist.plan.steps, today()) : 0);
+  const [step, setStep] = useState(firstStep);
+  const [pillars, setPillars] = useState<PillarKey[]>(idea ? [...idea.pillars] : [...(artist?.plan.steps[firstStep]?.focus ?? [])]);
   const [types, setTypes] = useState<string[]>(idea ? [] : ["アルバム"]);
   const [title, setTitle] = useState(idea?.title ?? "");
   const [targets, setTargets] = useState<Record<string, number>>({});
@@ -63,6 +72,7 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
         types,
         title,
         ideaId: idea?.id,
+        previousId: previous?.id,
         goals: goalRows
           .filter((g) => g.key.endsWith("0"))
           .map((g) => ({ label: g.k.label, now: g.k.now, target: targets[g.key] ?? suggested(g.k.now, g.k.target), unit: g.k.unit, pillar: g.pillar })),
@@ -73,6 +83,8 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
       router.push(`/dashboard/projects/${r.id}`);
       router.refresh();
       if (mode === "ai") setTimeout(openAiPanel, 400);
+    } catch (e) {
+      toast(`エラー：${e instanceof Error ? e.message : "企画を作成できませんでした"}`);
     } finally {
       setSaving(false);
     }
@@ -115,8 +127,9 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
                   on={aid === a.id}
                   onClick={() => {
                     setAid(a.id);
-                    setStep(0);
-                    setPillars([...(a.plan.steps[0]?.focus ?? [])]);
+                    const now = currentStep(a.plan.steps, today());
+                    setStep(now);
+                    setPillars([...(a.plan.steps[now]?.focus ?? [])]);
                   }}
                 >
                   {a.name}
@@ -151,6 +164,14 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
       )}
       {page === 1 && (
         <div className="space-y-4">
+          {previous && previous.next.length > 0 && (
+            <Note tone="primary">
+              <b className="mb-1 block text-xs">「{previous.title}」の振り返りで、次に活かすと決めたこと</b>
+              {previous.next.map((x) => (
+                <div key={x}>・{x}</div>
+              ))}
+            </Note>
+          )}
           <Field label="含めるもの（複数選ぶと連動した企画になります）">
             <div className="flex flex-wrap gap-1.5">
               {TYPES.map((t) => (

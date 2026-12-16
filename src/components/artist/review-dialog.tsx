@@ -67,7 +67,7 @@ export function ReviewButton({ artist, agenda, size = "default" }: { artist: Art
         {agenda.length > 0 && (
           <div className="mb-4 rounded-lg bg-slate-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-slate-600">
             <b className="text-xs">議題</b>
-            {agenda.slice(0, 7).map((a) => (
+            {agenda.map((a) => (
               <div key={a}>・{a}</div>
             ))}
           </div>
