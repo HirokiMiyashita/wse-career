@@ -6,6 +6,7 @@ import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
 import { readInterview } from "@/server/ai/claude";
 import { latestSpotifyListeners, searchChartmetricArtists } from "@/server/chartmetric";
+import { clearMetrics, listMetrics, syncMetrics } from "@/server/metrics";
 import { authedProcedure, employeeProcedure } from "../base";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
@@ -189,13 +190,22 @@ export const artistsRouter = {
   /** Chartmetric のどのアーティストかを設定する（null で解除） */
   linkChartmetric: employeeProcedure
     .input(z.object({ artistId: z.string(), chartmetric: z.object({ id: z.number().int().positive(), name: z.string().min(1) }).nullable() }))
-    .handler(({ input, context }) =>
-      mutateArtist(context.supabase, input.artistId, (a) => {
+    .handler(async ({ input, context }) => {
+      const changed = await mutateArtist(context.supabase, input.artistId, (a) => {
+        const before = a.plan.chartmetric?.id;
         if (input.chartmetric) a.plan.chartmetric = input.chartmetric;
         else delete a.plan.chartmetric;
-        return { ok: true };
-      }),
-    ),
+        return before !== input.chartmetric?.id;
+      });
+      if (changed) await clearMetrics(context.supabase, input.artistId);
+      return { ok: true };
+    }),
+
+  /** 数字の推移（取り込み済みの履歴） */
+  metrics: authedProcedure.input(z.object({ artistId: z.string() })).handler(({ input, context }) => listMetrics(context.supabase, input.artistId)),
+
+  /** 数字をいま取り込む（ふだんは週1回の自動取り込み） */
+  syncMetrics: employeeProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => syncMetrics(context.supabase, await getArtist(context.supabase, input.artistId))),
 
   /** 月間リスナーの最新値を Chartmetric から取る（保存はしない。画面で確認して updateKpis で保存する） */
   fetchListeners: employeeProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => {

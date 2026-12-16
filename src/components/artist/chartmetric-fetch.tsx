@@ -10,8 +10,11 @@ import { Button } from "@/components/ui/button";
 type Candidate = Awaited<ReturnType<typeof client.artists.searchChartmetric>>[number];
 const people = (n: number | null) => (n === null ? "不明" : `${n.toLocaleString("ja-JP")}人`);
 
-/** Chartmetric から月間リスナーの最新値を取り、入力欄に入れる（保存は「更新する」を押したとき） */
-export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch: (listeners: number) => void }) {
+/**
+ * Chartmetric のどのアーティストかを選ぶ。
+ * onFetch を渡すと、月間リスナーの最新値を取るボタンも出す（保存は「更新する」を押したとき）
+ */
+export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch?: (listeners: number) => void }) {
   const router = useRouter();
   const toast = useToast();
   const [linked, setLinked] = useState(artist.plan.chartmetric ?? null);
@@ -43,7 +46,7 @@ export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch:
     run(async () => {
       const r = await client.artists.fetchListeners({ artistId: artist.id });
       setFetched(r);
-      onFetch(r.value);
+      onFetch?.(r.value);
     });
 
   return (
@@ -55,13 +58,15 @@ export function ChartmetricFetch({ artist, onFetch }: { artist: Artist; onFetch:
             <a href={`https://app.chartmetric.com/artist/${linked.id}`} target="_blank" rel="noreferrer" className="font-medium underline">
               {linked.name}
             </a>
-            <button type="button" disabled={busy} onClick={() => link(null)} className="ml-2 text-muted-foreground hover:underline">
+            <button type="button" disabled={busy} onClick={() => confirm("Chartmetric のアーティストを選び直しますか？ 取り込み済みの数字の推移は消えます（選んだあとに取り込み直せます）") && link(null)} className="ml-2 text-muted-foreground hover:underline">
               選び直す
             </button>
           </span>
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={fetchLatest}>
-            {busy ? "取得中…" : "最新の値を取得"}
-          </Button>
+          {onFetch && (
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={fetchLatest}>
+              {busy ? "取得中…" : "最新の値を取得"}
+            </Button>
+          )}
         </div>
       ) : (
         <form

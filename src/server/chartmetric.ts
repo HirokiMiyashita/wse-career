@@ -2,11 +2,12 @@ import "server-only";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, today } from "@/lib/domain/calc";
+import type { MetricPoint } from "@/lib/domain/metrics";
 
 /**
  * Chartmetric の API（アーティストの検索・月間リスナー）。
  * 認証は CHARTMETRIC_REFRESH_TOKEN（サーバー専用）。1リクエストごとにクレジットを使うため、
- * 画面で従業員がボタンを押したときだけ呼ぶ。値は「案」で、人が確認してから保存する。
+ * 呼ぶのは、従業員が画面でボタンを押したときと、週1回の定期取り込み（src/server/metrics.ts）だけ。
  */
 
 const BASE = "https://api.chartmetric.com/api";
@@ -68,13 +69,33 @@ export async function searchChartmetricArtists(q: string) {
   return r.obj.artists.map((a) => ({ id: a.id, name: a.name, imageUrl: a.image_url ?? null, listeners: a.sp_monthly_listeners ?? null }));
 }
 
-const listenersResult = z.object({
-  obj: z.object({ listeners: z.array(z.object({ value: z.number().nullable(), timestp: z.string() })).default([]) }),
-});
+const statPoints = z.array(z.object({ value: z.coerce.number().nullable(), timestp: z.string(), interpolated: z.boolean().nullish(), is_interpolated: z.boolean().nullish(), extrapolated: z.boolean().nullish() }));
+const statResult = z.object({ obj: z.record(z.string(), z.unknown()).nullable() });
+
+/**
+ * ファン数・再生数などの日ごとの推移。項目名 → 日付の古い順の値。
+ * Chartmetric が前後から推定で埋めた日は estimated にする。
+ */
+export async function fetchArtistStat(chartmetricId: number, source: string, since: string): Promise<Record<string, MetricPoint[]>> {
+  const r = await get(`/artist/${chartmetricId}/stat/${source}?${new URLSearchParams({ since, until: today() })}`, statResult);
+  const out: Record<string, MetricPoint[]> = {};
+  for (const [field, raw] of Object.entries(r.obj ?? {})) {
+    const parsed = statPoints.safeParse(raw);
+    if (!parsed.success) continue;
+    // 同じ日に複数あれば後の値を使う
+    const byDate = new Map<string, MetricPoint>();
+    parsed.data.forEach((p) => {
+      if (p.value === null) return;
+      const date = p.timestp.slice(0, 10);
+      byDate.set(date, { date, value: p.value, estimated: Boolean(p.interpolated || p.is_interpolated || p.extrapolated) });
+    });
+    out[field] = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+  return out;
+}
 
 /** Spotify の月間リスナーの最新値。30日以内に値がなければ null */
 export async function latestSpotifyListeners(chartmetricId: number) {
-  const r = await get(`/artist/${chartmetricId}/stat/spotify?${new URLSearchParams({ field: "listeners", since: addDays(today(), -30) })}`, listenersResult);
-  const latest = r.obj.listeners.filter((x): x is { value: number; timestp: string } => x.value !== null).sort((a, b) => b.timestp.localeCompare(a.timestp))[0];
-  return latest ? { value: latest.value, date: latest.timestp.slice(0, 10) } : null;
+  const { listeners = [] } = await fetchArtistStat(chartmetricId, "spotify", addDays(today(), -30));
+  return listeners.findLast((p) => !p.estimated) ?? null;
 }
