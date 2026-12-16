@@ -1,10 +1,10 @@
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
-import { addDays, today } from "@/lib/domain/calc";
+import { addDays, setKpiNow, today } from "@/lib/domain/calc";
 import { ARTIST_COLORS } from "@/lib/domain/constants";
 import type { Artist, PillarKey, Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, mutateArtist, newId } from "@/server/repo";
-import { adviseGrowth, readInterview } from "@/server/ai/claude";
+import { adviseGrowth, draftSteps, draftVisions, readInterview } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, latestSpotifyListeners, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, syncMetrics } from "@/server/metrics";
 import { authedProcedure, employeeProcedure } from "../base";
@@ -21,6 +21,19 @@ const listenersPathSchema = z.object({
   points: z.array(pathPoint).min(1),
   basis: z.object({ peers: z.array(z.string()), counts: z.array(z.number().int()), computedAt: z.iso.date() }),
 });
+/** AI に下書きを頼むときに渡す、本人についての情報 */
+const aboutArtist = z.object({
+  artistName: z.string(),
+  role: z.string(),
+  base: z.string(),
+  horizon: z.string(),
+  purpose: z.string(),
+  interview: z.string(),
+  want: z.string(),
+  worry: z.string(),
+  /** 現在地。分かっているものだけ（例: 月間リスナー 93,441人） */
+  numbers: z.array(z.string()),
+});
 const chartmetricLink = z.object({ id: z.number().int().positive(), name: z.string().min(1) });
 const clean = (xs: string[]) => xs.map((x) => x.trim()).filter(Boolean);
 
@@ -28,6 +41,21 @@ export const artistsRouter = {
   list: authedProcedure.handler(({ context }) => listArtists(context.supabase)),
 
   get: authedProcedure.input(z.object({ id: z.string() })).handler(({ input, context }) => getArtist(context.supabase, input.id)),
+
+  /** 目指す姿の案を AI が3つ出す（保存はしない） */
+  draftVisions: employeeProcedure.input(aboutArtist).handler(({ input }) => draftVisions(input)),
+
+  /** 時期ごとのステップの下書きを AI が作る（保存はしない） */
+  draftSteps: employeeProcedure
+    .input(
+      aboutArtist.extend({
+        vision: z.string().min(1),
+        pillars: z.array(z.object({ id: pillarKey, name: z.string(), goal: z.string(), kpis: z.array(z.string()) })).min(1),
+        listenersPath: z.array(pathPoint),
+        steps: z.array(z.object({ label: z.string(), text: z.string() })).min(1).max(10),
+      }),
+    )
+    .handler(({ input }) => draftSteps(input)),
 
   /** 新しいアーティストとキャリアプラン（下書き）を作成 */
   create: authedProcedure
@@ -45,7 +73,7 @@ export const artistsRouter = {
             id: pillarKey,
             name: z.string(),
             goal: z.string(),
-            kpis: z.array(z.object({ label: z.string(), base: z.number(), now: z.number(), target: z.number(), unit: z.string() })),
+            kpis: z.array(z.object({ label: z.string(), base: z.number(), now: z.number(), target: z.number(), unit: z.string(), unset: z.boolean().optional() })),
           }),
         ),
         steps: z.array(z.object({ label: z.string(), text: z.string(), focus: z.array(pillarKey) })).min(1),
@@ -191,7 +219,7 @@ export const artistsRouter = {
       mutateArtist(context.supabase, input.artistId, (a) => {
         input.values.forEach((v) => {
           const k = a.plan.pillars.find((p) => p.id === v.pillarId)?.kpis.find((x) => x.label === v.label);
-          if (k) k.now = v.now;
+          if (k) setKpiNow(k, v.now);
         });
         return { ok: true };
       }),
@@ -260,7 +288,7 @@ export const artistsRouter = {
         artistId: z.string(),
         vision: z.string().min(1),
         pillars: z.array(
-          z.object({ id: pillarKey, name: z.string().min(1), goal: z.string(), kpis: z.array(z.object({ label: z.string().min(1), base: z.number(), now: z.number(), target: z.number(), unit: z.string() })) }),
+          z.object({ id: pillarKey, name: z.string().min(1), goal: z.string(), kpis: z.array(z.object({ label: z.string().min(1), base: z.number(), now: z.number(), target: z.number(), unit: z.string(), unset: z.boolean().optional() })) }),
         ),
         steps: z.array(z.object({ label: z.string().min(1), text: z.string(), focus: z.array(pillarKey) })).min(1),
         /** 省略すると、いまのものを残す */

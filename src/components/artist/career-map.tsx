@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { formatKpi, kpiProgress, md, pillarProgress, today } from "@/lib/domain/calc";
+import { formatKpi, formatNow, kpiProgress, md, pillarProgress, today } from "@/lib/domain/calc";
 import { monthlyTargets } from "@/lib/domain/growth";
 import { isListenersKpi, type Artist, type Idea, type Milestone, type PillarKey } from "@/lib/domain/types";
 import { Bar, PhasePill, Pill, Tag } from "@/components/app/ui";
@@ -55,7 +55,7 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
                   <div className="mb-1.5 flex flex-wrap justify-between gap-x-2 text-[12.5px]">
                     <span className="text-slate-500">{k.label}</span>
                     <span className="whitespace-nowrap">
-                      <b>{formatKpi(k.now, k.unit)}</b>
+                      <b>{formatNow(k)}</b>
                       <span className="text-muted-foreground"> / {formatKpi(k.target, k.unit)}</span>
                     </span>
                   </div>

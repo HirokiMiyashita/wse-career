@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { api } from "@/lib/orpc/server";
-import { budgetSum, diffDays, openMilestones, formatKpi, kpiProgress, md, nextMilestone, pillarProgress, progress, today, weekday, yen, ymd } from "@/lib/domain/calc";
+import { budgetSum, diffDays, openMilestones, formatKpi, formatNow, kpiProgress, md, nextMilestone, pillarProgress, progress, today, weekday, yen, ymd } from "@/lib/domain/calc";
 import { PHASES } from "@/lib/domain/constants";
 import type { Approval, Project } from "@/lib/domain/types";
 import { Bar, Pill } from "@/components/app/ui";
@@ -171,7 +171,7 @@ export default async function MePage() {
                     <div className="mb-1.5 flex items-baseline justify-between gap-2 text-[12.5px]">
                       <span className="text-slate-600">{k.label}</span>
                       <span className="whitespace-nowrap">
-                        <b className="text-[14px]">{formatKpi(k.now, k.unit)}</b>
+                        <b className="text-[14px]">{formatNow(k)}</b>
                         <span className="text-muted-foreground"> / {formatKpi(k.target, k.unit)}</span>
                       </span>
                     </div>

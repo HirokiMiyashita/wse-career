@@ -203,3 +203,89 @@ export async function adviseGrowth(input: GrowthAdviceInput): Promise<GrowthAdvi
     "medium",
   );
 }
+
+/* ---------- 目指す姿・ステップの下書き ---------- */
+
+export interface AboutArtist {
+  artistName: string;
+  role: string;
+  base: string;
+  horizon: string;
+  purpose: string;
+  interview: string;
+  want: string;
+  worry: string;
+  numbers: string[];
+}
+const aboutText = (a: AboutArtist) =>
+  [
+    ["アーティスト", [a.artistName, a.role, a.base].filter(Boolean).join("／")],
+    ["何のために音楽をやっているか", a.purpose],
+    ["本人が大事にしたいこと", a.want],
+    ["不安・課題", a.worry],
+    ["インタビューの要約", a.interview],
+    ["現在地", a.numbers.join("、") || "不明"],
+  ]
+    .filter(([, v]) => v.trim())
+    .map(([k, v]) => `【${k}】\n${v}`)
+    .join("\n\n");
+
+const DRAFT_RULES = [
+  "あなたは音楽事務所のマネージャーと一緒に、所属アーティストのキャリアプランを作ります。書くのは下書きで、マネージャーと本人が確認して直します。",
+  "本人の言葉や言い回しをできるだけ活かし、誰にでも当てはまる文章にしないでください。本人が語っていない事実を作らないでください。",
+  "動員数・再生数・会場の規模などの数字は、渡した中にあるもの以外は書かないでください。",
+];
+
+const visionsSchema = z.object({ ideas: z.array(z.string()).describe("目指す姿の案。ちょうど3つ、それぞれ1文（80字まで）") });
+
+export async function draftVisions(input: AboutArtist): Promise<string[]> {
+  const r = await ask(
+    visionsSchema,
+    [...DRAFT_RULES, "目指す姿は、売上や数値ではなく、その時点で本人がどんなアーティストになっているかです。3つの案は、重きを置くところを変えてください。期間の長さに見合う姿にし、短い期間に遠い夢を詰め込まないでください。"].join("\n"),
+    [{ type: "text", text: `${aboutText(input)}\n\n今日から${input.horizon}までのプランです。${input.horizon}に目指す姿の案を3つ出してください。` }],
+    "medium",
+  );
+  const ideas = r.ideas.map((x) => x.trim()).filter(Boolean).slice(0, 3);
+  if (!ideas.length) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "AIが案を出せませんでした。もう一度試してください" });
+  return ideas;
+}
+
+const stepsSchema = z.object({
+  steps: z.array(
+    z.object({
+      text: z.string().describe("この時期にやること。1〜2文（100字まで）"),
+      focus: z.array(z.enum(["work", "live", "fan", "base"])).describe("重点を置く柱の id。1〜2個"),
+    }),
+  ),
+});
+
+export async function draftSteps(
+  input: AboutArtist & {
+    vision: string;
+    pillars: { id: "work" | "live" | "fan" | "base"; name: string; goal: string; kpis: string[] }[];
+    listenersPath: { date: string; value: number }[];
+    steps: { label: string; text: string }[];
+  },
+) {
+  const r = await ask(
+    stepsSchema,
+    [...DRAFT_RULES, "ステップは、現在地から目指す姿までを時期で区切ったものです。前の時期の結果が次の時期の土台になるようにつなげ、最後の時期で目指す姿に届くようにします。本人の不安・課題は、早い時期に手当てしてください。"].join("\n"),
+    [
+      {
+        type: "text",
+        text: [
+          aboutText(input),
+          `【${input.horizon}に目指す姿】\n${input.vision}`,
+          `【柱と目標】\n${input.pillars.map((p) => `- ${p.name}（id: ${p.id}）：${p.goal}。${p.kpis.join("、")}`).join("\n")}`,
+          ...(input.listenersPath.length ? [`【月間リスナーの目標】\n${input.listenersPath.map((x) => `${x.date.slice(0, 4)}年末 ${x.value.toLocaleString("ja-JP")}人`).join("、")}`] : []),
+          `【時期】\n${input.steps.map((s, i) => `${i + 1}. ${s.label}${s.text.trim() ? `（記入済み：${s.text.trim()}）` : ""}`).join("\n")}`,
+          `時期は${input.steps.length}つです。この順番で、ちょうど${input.steps.length}つのステップを書いてください。記入済みの時期は、その内容を前提にしてください。`,
+        ].join("\n\n"),
+      },
+    ],
+    "medium",
+  );
+  if (r.steps.length !== input.steps.length) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "AIの結果が時期の数と合いませんでした。もう一度試してください" });
+  const ids = new Set(input.pillars.map((p) => p.id));
+  return r.steps.map((s) => ({ text: s.text.trim(), focus: [...new Set(s.focus)].filter((x) => ids.has(x)) }));
+}

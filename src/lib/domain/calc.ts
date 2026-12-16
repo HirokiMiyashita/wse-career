@@ -68,7 +68,17 @@ export function taskInfo(t: Task) {
 export const kpiProgress = (k: Kpi) => Math.max(0, Math.min(1, (k.now - k.base) / (k.target - k.base || 1)));
 export const pillarProgress = (p: Pillar) =>
   p.kpis.length ? p.kpis.reduce((s, k) => s + kpiProgress(k), 0) / p.kpis.length : 0;
+/** 指標の「いま」に実際の値を入れる。初めて分かった値なら、進み具合の起点にもする */
+export function setKpiNow(k: Kpi, value: number) {
+  if (k.unset) {
+    k.base = value;
+    delete k.unset;
+  }
+  k.now = value;
+}
 export const formatKpi = (v: number, unit: string) => (unit === "万円" ? `${v > 0 ? "+" : ""}${v}万円` : `${fmt(v)}${unit}`);
+/** 指標の「いま」の表示 */
+export const formatNow = (k: Pick<Kpi, "now" | "unit" | "unset">) => (k.unset ? "未入力" : formatKpi(k.now, k.unit));
 
 /* ---------- 計画の妥当性（聴く人 → ライブに来る人 → 売上・費用） ---------- */
 export type FeasibilityLevel = "ok" | "mid" | "ng";

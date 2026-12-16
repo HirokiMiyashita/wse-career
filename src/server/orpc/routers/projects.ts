@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
-import { addDays, fmt, isImportantChange, today } from "@/lib/domain/calc";
+import { addDays, fmt, isImportantChange, today, setKpiNow } from "@/lib/domain/calc";
 import type { Change, Goal, Project } from "@/lib/domain/types";
 import { applyPatch, assessSchedule, findMilestone } from "@/lib/domain/schedule";
 import { buildOptions, generatePlan, projectShape, type OptionKey } from "@/lib/domain/plan-generator";
@@ -529,7 +529,10 @@ export const projectsRouter = {
           const kpi = pillar?.kpis.find((k) => k.label === g.label || (/動員/.test(g.label) && /動員/.test(k.label)));
           if (!pillar || !kpi) return;
           touched.add(`${pillar.id}:${kpi.label}`);
-          if (v > kpi.now) {
+          if (kpi.unset) {
+            careerUpdates.push(`柱「${pillar.name}」の${kpi.label}を 未入力 → ${fmt(v)}${kpi.unit} に更新`);
+            setKpiNow(kpi, v);
+          } else if (v > kpi.now) {
             careerUpdates.push(`柱「${pillar.name}」の${kpi.label}を ${fmt(kpi.now)} → ${fmt(v)}${kpi.unit} に更新`);
             kpi.now = v;
           } else {
@@ -540,7 +543,7 @@ export const projectsRouter = {
         const work = a.plan.pillars.find((x) => x.id === "work");
         const rel = projectShape(project).releaseName;
         const workKpi = work?.kpis.find((k) => k.unit === "作");
-        if (work && workKpi && rel && rel !== "シングル" && !touched.has(`work:${workKpi.label}`)) {
+        if (work && workKpi && !workKpi.unset && rel && rel !== "シングル" && !touched.has(`work:${workKpi.label}`)) {
           careerUpdates.push(`柱「${work.name}」の${workKpi.label}を ${workKpi.now} → ${workKpi.now + 1}${workKpi.unit} に更新`);
           workKpi.now += 1;
         }

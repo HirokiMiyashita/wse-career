@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
-import { formatKpi } from "@/lib/domain/calc";
+import { formatKpi, formatNow } from "@/lib/domain/calc";
 import type { Artist, Idea, PillarKey } from "@/lib/domain/types";
 import { Modal, useToast } from "@/components/app/overlay";
 import { Button } from "@/components/ui/button";
@@ -169,7 +169,7 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
         <div className="space-y-3">
           <p className="text-[13px] text-slate-500">選んだ柱の指標から、この企画の目標を提案しています。ゴールまでの距離を見ながら調整してください。</p>
           {goalRows.map((g) => (
-            <Field key={g.key} label={`${g.pillarName}：${g.k.label}`} hint={`いま ${formatKpi(g.k.now, g.k.unit)} → ゴール ${formatKpi(g.k.target, g.k.unit)}`}>
+            <Field key={g.key} label={`${g.pillarName}：${g.k.label}`} hint={`いま ${formatNow(g.k)} → ゴール ${formatKpi(g.k.target, g.k.unit)}`}>
               <div className="flex items-center gap-2 text-sm">
                 この企画で
                 <input

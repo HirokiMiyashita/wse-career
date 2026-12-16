@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
-import { isListenersKpi, type Artist, type PillarKey } from "@/lib/domain/types";
+import { isListenersKpi, type Artist, type Kpi, type PillarKey } from "@/lib/domain/types";
 import { GrowthPicker, type PeerSet } from "@/components/artist/growth-picker";
 import type { ListenersPath } from "@/lib/domain/growth";
 import { ChartmetricFetch } from "@/components/artist/chartmetric-fetch";
@@ -13,6 +13,11 @@ import { useAction } from "@/components/app/use-action";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+/** 編集中の指標。未入力だったものは、保存するまで入力中の文字を typed に持つ */
+type KpiEdit = Kpi & { typed?: string };
+/** 未入力だった指標は、入れた値を進み具合の起点にもする */
+const editNow = (k: KpiEdit, v: string): KpiEdit => (k.unset ? { ...k, typed: v, base: Number(v), now: Number(v) } : { ...k, now: Number(v) });
+const finishKpi = ({ typed, unset, ...k }: KpiEdit): Kpi => (unset && !typed ? { ...k, unset } : k);
 const input = "h-9 w-full rounded-lg border bg-white px-2.5 text-sm outline-none focus:border-primary";
 const small = "h-8 rounded-md border bg-white px-2 text-[12.5px] outline-none focus:border-primary";
 
@@ -21,7 +26,7 @@ export function KpiButton({ artist }: { artist: Artist }) {
   const [open, setOpen] = useState(false);
   const { run, pending } = useAction();
   const rows = artist.plan.pillars.flatMap((p) => p.kpis.map((k) => ({ pillarId: p.id, pillar: p.name, ...k })));
-  const [values, setValues] = useState<Record<string, number>>(() => Object.fromEntries(rows.map((r) => [`${r.pillarId}:${r.label}`, r.now])));
+  const [values, setValues] = useState<Record<string, number | null>>(() => Object.fromEntries(rows.map((r) => [`${r.pillarId}:${r.label}`, r.unset ? null : r.now])));
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
@@ -41,7 +46,7 @@ export function KpiButton({ artist }: { artist: Artist }) {
               <Button
                 disabled={pending}
                 onClick={() =>
-                  run(() => client.artists.updateKpis({ artistId: artist.id, values: rows.map((r) => ({ pillarId: r.pillarId, label: r.label, now: values[`${r.pillarId}:${r.label}`] ?? r.now })) }), "現在地を更新しました").then((r) => r && setOpen(false))
+                  run(() => client.artists.updateKpis({ artistId: artist.id, values: rows.flatMap((r) => { const now = values[`${r.pillarId}:${r.label}`]; return now == null ? [] : [{ pillarId: r.pillarId, label: r.label, now }]; }) }), "現在地を更新しました").then((r) => r && setOpen(false))
                 }
               >
                 更新する
@@ -57,7 +62,7 @@ export function KpiButton({ artist }: { artist: Artist }) {
               <label key={`${r.pillarId}:${r.label}`} className="flex items-center gap-2 text-[13px]">
                 <span className="w-16 shrink-0 text-[11.5px] text-muted-foreground">{r.pillar}</span>
                 <span className="min-w-0 flex-1">{r.label}</span>
-                <input type="number" className={cn(small, "w-28 text-right")} value={values[`${r.pillarId}:${r.label}`] ?? ""} onChange={(e) => setValues({ ...values, [`${r.pillarId}:${r.label}`]: Number(e.target.value) })} />
+                <input type="number" className={cn(small, "w-28 text-right")} value={values[`${r.pillarId}:${r.label}`] ?? ""} placeholder="未入力" onChange={(e) => setValues({ ...values, [`${r.pillarId}:${r.label}`]: e.target.value === "" ? null : Number(e.target.value) })} />
                 <span className="w-10 text-[11.5px] text-muted-foreground">
                   {r.unit}（目標 {r.target}）
                 </span>
@@ -77,7 +82,7 @@ export function PlanEditor({ artist }: { artist: Artist }) {
   const { run, pending } = useAction();
   const pl = artist.plan;
   const [vision, setVision] = useState(pl.vision);
-  const [pillars, setPillars] = useState(pl.pillars.map((p) => ({ ...p, kpis: p.kpis.map((k) => ({ ...k })) })));
+  const [pillars, setPillars] = useState(pl.pillars.map((p) => ({ ...p, kpis: p.kpis.map((k): KpiEdit => ({ ...k })) })));
   const [steps, setSteps] = useState(pl.steps.map((s) => ({ ...s, focus: [...s.focus] })));
   const [path, setPath] = useState<ListenersPath | null>(pl.listenersPath ?? null);
   const [peerSet, setPeerSet] = useState<PeerSet | null>(null);
@@ -129,7 +134,7 @@ export function PlanEditor({ artist }: { artist: Artist }) {
                   <div key={j} className="flex flex-wrap items-center gap-1.5 text-[12px]">
                     <input className={cn(small, "w-40")} value={k.label} onChange={(e) => updPillar(i, { kpis: p.kpis.map((x, m) => (m === j ? { ...x, label: e.target.value } : x)) })} />
                     いま
-                    <input type="number" className={cn(small, "w-20 text-right")} value={k.now} onChange={(e) => updPillar(i, { kpis: p.kpis.map((x, m) => (m === j ? { ...x, now: Number(e.target.value) } : x)) })} />
+                    <input type="number" className={cn(small, "w-20 text-right")} value={k.unset ? (k.typed ?? "") : k.now} placeholder="未入力" onChange={(e) => updPillar(i, { kpis: p.kpis.map((x, m) => (m === j ? editNow(x, e.target.value) : x)) })} />
                     → 目標
                     <input type="number" className={cn(small, "w-20 text-right")} value={k.target} onChange={(e) => updPillar(i, { kpis: p.kpis.map((x, m) => (m === j ? { ...x, target: Number(e.target.value) } : x)) })} />
                     <input className={cn(small, "w-14")} value={k.unit} onChange={(e) => updPillar(i, { kpis: p.kpis.map((x, m) => (m === j ? { ...x, unit: e.target.value } : x)) })} />
@@ -194,7 +199,7 @@ export function PlanEditor({ artist }: { artist: Artist }) {
             disabled={pending}
             onClick={() =>
               run(
-                () => client.artists.updatePlan({ artistId: artist.id, vision, pillars, steps, reason, listenersPath: path ?? undefined }),
+                () => client.artists.updatePlan({ artistId: artist.id, vision, pillars: pillars.map((p) => ({ ...p, kpis: p.kpis.map(finishKpi) })), steps, reason, listenersPath: path ?? undefined }),
                 (r) => (r.needsAgreement ? "プランを見直しました。本人とWSの合意（判断待ち）を取り直します" : "プランを保存しました"),
               ).then((r) => r && router.push(`/dashboard/artists/${artist.id}`))
             }

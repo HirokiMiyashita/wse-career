@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { client } from "@/lib/orpc/client";
 import type { Artist } from "@/lib/domain/types";
 import { useToast } from "@/components/app/overlay";
@@ -10,8 +10,18 @@ import { Button } from "@/components/ui/button";
 type Candidate = Awaited<ReturnType<typeof client.artists.searchChartmetric>>[number];
 const people = (n: number | null) => (n === null ? "不明" : `${n.toLocaleString("ja-JP")}人`);
 
-/** 名前で探して、候補から1人を選ぶ。同名の別人がいるため、必ず人が選ぶ */
-export function ChartmetricSearch({ name, disabled, onPick }: { name: string; disabled?: boolean; onPick: (c: Candidate) => void }) {
+/** 検索は1回ごとに費用がかかるため、同じ名前の結果はページを開いている間使い回す */
+const searched = new Map<string, Promise<Candidate[]>>();
+function searchOnce(q: string) {
+  const key = q.trim();
+  const found = searched.get(key) ?? client.artists.searchChartmetric({ q: key });
+  searched.set(key, found);
+  found.catch(() => searched.delete(key));
+  return found;
+}
+
+/** 名前で探して、候補から1人を選ぶ。同名の別人がいるため、必ず人が選ぶ。auto なら、開いたときに name で探しておく */
+export function ChartmetricSearch({ name, auto, disabled, onPick }: { name: string; auto?: boolean; disabled?: boolean; onPick: (c: Candidate) => void }) {
   const toast = useToast();
   const [q, setQ] = useState(name);
   const [candidates, setCandidates] = useState<Candidate[] | null>(null);
@@ -21,13 +31,20 @@ export function ChartmetricSearch({ name, disabled, onPick }: { name: string; di
   async function search() {
     setSearching(true);
     try {
-      setCandidates(await client.artists.searchChartmetric({ q }));
+      setCandidates(await searchOnce(q));
     } catch (e) {
       toast(`エラー：${e instanceof Error ? e.message : "検索できませんでした"}`);
     } finally {
       setSearching(false);
     }
   }
+
+  const searchOnOpen = useRef(auto && name.trim() ? search : null);
+  useEffect(() => {
+    const start = searchOnOpen.current;
+    searchOnOpen.current = null;
+    void start?.();
+  }, []);
 
   return (
     <>

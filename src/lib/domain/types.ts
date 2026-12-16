@@ -28,6 +28,8 @@ export interface Kpi {
   now: number;
   target: number;
   unit: string;
+  /** 「いま」がまだ分からない（base・now は 0 が入っているが、実際の 0 ではない） */
+  unset?: boolean;
 }
 /** Chartmetric の月間リスナー（人数）をそのまま入れられる指標か */
 export const isListenersKpi = (k: Pick<Kpi, "label" | "unit">) => k.label.includes("月間リスナー") && k.unit === "人";

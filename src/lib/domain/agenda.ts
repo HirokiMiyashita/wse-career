@@ -1,4 +1,4 @@
-import { formatKpi, isLate, pillarProgress, progress } from "./calc";
+import { formatNow, isLate, pillarProgress, progress } from "./calc";
 import { PHASES } from "./constants";
 import type { Approval, Artist, Project } from "./types";
 
@@ -6,7 +6,7 @@ import type { Approval, Artist, Project } from "./types";
 export function buildAgenda(artist: Artist, projects: Project[], approvals: Approval[], now: string): string[] {
   const items: string[] = [];
   artist.plan.pillars.forEach((p) =>
-    items.push(`柱「${p.name}」の進み具合：${Math.round(pillarProgress(p) * 100)}%（${p.kpis.map((k) => `${k.label} ${formatKpi(k.now, k.unit)}`).join("、")}）`),
+    items.push(`柱「${p.name}」の進み具合：${Math.round(pillarProgress(p) * 100)}%（${p.kpis.map((k) => `${k.label} ${formatNow(k)}`).join("、")}）`),
   );
   projects
     .filter((p) => p.artistId === artist.id && p.phase < 5)
