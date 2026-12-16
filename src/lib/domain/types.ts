@@ -98,6 +98,22 @@ export interface Portfolio {
   /** 計画の基盤になるキーワード */
   keywords: string[];
   updatedAt: string;
+  /** ページの見た目。AI が本人の言葉から案を出し、人が選んで保存したもの */
+  design?: PortfolioDesign;
+}
+export interface PortfolioDesign {
+  /** 一番大きく出すキャッチコピー */
+  tagline: string;
+  /** ヒーローの地の色と差し色（#RRGGBB）。文字の色は地の明るさからコードで決める */
+  bg: string;
+  accent: string;
+  /** 見出しの書体 */
+  font: "gothic" | "mincho" | "display";
+  /** ヒーローの地の作り */
+  hero: "glow" | "flat" | "grid";
+  align: "left" | "center";
+  /** なぜこの見た目にしたか（マネージャー向けの説明） */
+  reason: string;
 }
 export interface Artist {
   id: string;

@@ -152,6 +152,59 @@ export async function readInterview(input: { file?: File; text?: string; artistN
   );
 }
 
+/* ---------- ポートフォリオの見た目 ---------- */
+
+const designSchema = z.object({
+  tagline: z.string().describe("ページで一番大きく出すキャッチコピー。本人の言葉や言い回しから取る。全角16文字以内。説明ではなく、一目で本人らしさが伝わる一言"),
+  bg: z.string().describe("ヒーローの地の色。#RRGGBB。本人の音楽や人柄の空気に合う色"),
+  accent: z.string().describe("差し色。#RRGGBB。地の色の上ではっきり見える、明るさの離れた色"),
+  font: z.enum(["gothic", "mincho", "display"]).describe("見出しの書体。gothic=まっすぐで現代的、mincho=言葉や情緒を聴かせる、display=極太で押しの強い"),
+  hero: z.enum(["glow", "flat", "grid"]).describe("ヒーローの地の作り。glow=差し色の光がにじむ、flat=一色で言い切る、grid=細い罫線が入る"),
+  align: z.enum(["left", "center"]).describe("ヒーローの文字の寄せ"),
+  reason: z.string().describe("なぜこの見た目にしたか。本人のどの言葉・どの姿勢から決めたかを、マネージャー向けに1〜2文"),
+});
+export type DesignDraft = z.infer<typeof designSchema>;
+
+export interface DesignInput {
+  name: string;
+  role: string;
+  purpose: string;
+  core: string;
+  persona: string;
+  values: string[];
+  keywords: string[];
+  interview?: string;
+  /** 直前に出した案（別の案を頼まれたとき。これとは違う方向にする） */
+  previous?: { tagline: string; bg: string; accent: string; font: string; hero: string };
+}
+
+/** ポートフォリオのページの見た目（キャッチコピー・色・書体・地の作り）の案を出す */
+export async function designPortfolio(input: DesignInput): Promise<DesignDraft> {
+  const about = [
+    `アーティスト：${input.name}（${input.role}）`,
+    `何のために音楽をやっているか：${input.purpose}`,
+    `核：${input.core}`,
+    `なりたい姿：${input.persona}`,
+    `大切にしていること：${input.values.join("、")}`,
+    `キーワード：${input.keywords.join("、")}`,
+    input.interview ? `インタビューの要約：${input.interview}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const again = input.previous ? `\n\n直前の案は「${input.previous.tagline}」／地 ${input.previous.bg}／差し色 ${input.previous.accent}／${input.previous.font}／${input.previous.hero} でした。これとは違う方向の案にしてください。` : "";
+  return ask(
+    designSchema,
+    [
+      "あなたは音楽事務所のアートディレクターです。所属アーティストを紹介する1枚もののページの見た目を決めます。",
+      "本人が語った言葉と姿勢から、その人にしか合わない見た目を選んでください。ジャンルの決まり文句（ラッパーだから黒と金、など）で決めないでください。",
+      "キャッチコピーは本人の言葉から取り、本人が言っていないことを作らないでください。",
+      "色は2色だけです。地と差し色は明るさをはっきり離し、差し色が地の上で読めるようにしてください。",
+    ].join("\n"),
+    [{ type: "text", text: `${about}${again}\n\nこのアーティストのページの見た目を決めてください。` }],
+    "medium",
+  );
+}
+
 /* ---------- 月間リスナーの目標のおすすめ ---------- */
 
 const growthAdviceSchema = z.object({
