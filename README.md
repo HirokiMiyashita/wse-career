@@ -53,7 +53,7 @@ src/server/orpc/routers/
   projects.ts          一覧・取得・作成・タスク更新・変更の記録・AI案の反映
   approvals.ts         判断待ち（両方の確認で確定し、元の変更・タスク・プランに反映）
   library.ts           楽曲・案件・ナレッジ
-  ai.ts                AI 相談（デモ版は決まった質問に、社内データから組み立てた回答）
+  ai.ts                AI 相談・進め方の案（Claude。渡す社内データは src/server/ai/context.ts）
 src/components/app/    共通部品（サイドバー・タブ・パネル・ピル・シート・トースト・AIパネル）
 src/components/{home,artist,project,approvals}/   画面ごとの部品
 ```
@@ -62,7 +62,7 @@ src/components/{home,artist,project,approvals}/   画面ごとの部品
 
 - **データは Supabase に保存**（`supabase/migrations/20261123100000_business_data.sql`）。アーティストと企画は中身を jsonb で持ち、`src/server/repo.ts` の `mutateArtist` / `mutateProject` が version を確認して保存する（同時編集の上書きを防ぐ）。
   ローカルのサンプルデータは `supabase/seed.sql`（`npx tsx scripts/generate-seed.ts` で `src/server/store/seed.ts` から生成）。本番には入らない。
-- **AI は試作版**。決まった質問に答え、進め方の案は標準テンプレート（`src/server/store/plan-generator.ts`）から作る。`routers/ai.ts` で LLM API を呼び、同じ `AiBlock` 形式で返せば画面はそのまま使える。
+- **AIに相談・進め方の案**（`routers/ai.ts`、`src/server/ai/context.ts`）：社内データ（全体の要約＋開いている画面・質問に名前が出たアーティストと企画の詳細）と、直近のやりとりを Claude に渡して答えさせる。従業員だけが使える。進め方の案は、組み立て方（先行曲の本数・間隔・会場の規模など）と理由だけを AI が決め、日付・予算・必要転換率は `optionFromDraft` と計画テンプレートで計算する。AI はデータを書き換えず、反映は画面のボタンからだけ。共同承認に進んだ企画の計画は、案で置き換えられない。
 - **Claude を使う読み取り**（`src/server/ai/claude.ts`、モデルは `ANTHROPIC_MODEL`、省略時は `claude-opus-5-5`、`ANTHROPIC_API_KEY` が必要）。結果はどれも「案」で、画面で確認・修正してから保存する。読み取りは従業員だけが使える（`employeeProcedure`）。
   - **予算の内訳**：予算の項目の「明細を読み込む」で、納品後の明細書・請求書（PDF・画像）から内訳（内容・依頼先・金額）を作る。「手で入力」もできる。内訳は `BudgetLine.breakdown` に入り、項目の「▸ 内訳」で開く。振り返りのための記録なので、企画の段階に関係なく保存でき、予算・発注済み・支払済みの金額は変えない。予算画面の右側に、ほかの企画で記録した同じ費目の内訳が出る（次に予算を組むときの参考）。
   - **インタビュー**：アーティストを追加する最初の画面、またはポートフォリオの「インタビューを取り込む」で、インタビュー（貼り付け・PDF・テキスト）から「何のために音楽をやっているか」・ヒアリングメモ・目指す姿の案・ポートフォリオの下書きを作る。「何のために音楽をやっているか」（`CareerPlan.purpose`）は、目指す姿と並べてキャリアプランの画面と本人のページの一番上に出る。ポートフォリオの編集では本人の合意は取り直さない。
@@ -70,7 +70,7 @@ src/components/{home,artist,project,approvals}/   画面ごとの部品
 - **数字の推移**（`/dashboard/artists/[id]/numbers`）：Spotify・Instagram・TikTok・YouTube の数字を `artist_metrics` に貯め、推移・前月比・前年比を出す。初回は2年分さかのぼる。種類は `src/lib/domain/metrics.ts` の `METRICS`。取り込みは、画面の「いま取り込む」と、週1回の GitHub Actions（`.github/workflows/chartmetric-sync.yml` → `POST /api/cron/chartmetric`）。1回につき1人4リクエスト（$0.04）。柱の「いま」は自動では変えない。
   - 自動取り込みに必要な設定：アプリの環境変数に `CHARTMETRIC_REFRESH_TOKEN`・`CRON_SECRET`・`SUPABASE_SECRET_KEY`、GitHub の Secrets に `APP_URL` と、同じ値の `CRON_SECRET`。
 - 企画の段階は、企画画面右上のボタンで進める（協議 → 共同承認は判断待ちを作り、本人＋WSの確認で実行中になる）。振り返りを記録すると、結果がキャリアプランの柱の数値とナレッジに反映される。
-- **計画テンプレート**（`/dashboard/templates`）：計画を「テンプレートから作る」「AIの案から作る」ときのタスクと予算の雛形。DB（`plan_templates`）に複数持て、管理者が編集・複製・既定の切り替えをできる。タスクは「作る条件（作品があるとき・先行曲ごと・ライブがあるとき など）」と「基準の日（開始・発売・告知・公演・共通撮影など）から何日前後か」で日程が決まる。編集画面では例の計画（ガント）と、全パターン（企画の種類×案A/B/C）の検証結果をその場で確認できる。案A/B/Cの日程の組み方はコード（`buildOptions`）のまま。
+- **計画テンプレート**（`/dashboard/templates`）：計画を「テンプレートから作る」「AIの案から作る」ときのタスクと予算の雛形。DB（`plan_templates`）に複数持て、管理者が編集・複製・既定の切り替えをできる。タスクは「作る条件（作品があるとき・先行曲ごと・ライブがあるとき など）」と「基準の日（開始・発売・告知・公演・共通撮影など）から何日前後か」で日程が決まる。編集画面では例の計画（ガント）と、全パターン（企画の種類×案A/B/C）の検証結果をその場で確認できる。案A/B/Cの日程の組み方はコード（`buildOptions`）のまま（AI の案は `optionFromDraft`）。
 - **共同承認のあとの変更はすべて「変更」に残る**：タスクの追加・削除、予算の増減、目標・収支の前提の変更、日程の変更。重要なもの（固定の予定・予算超過・方針）は判断待ちに上がり、承認がそろうと反映される（費用は予算の費目「変更」に入る）。
 - **キャリアプラン**：「現在地を更新」（柱の指標のいま。合意不要）と「プランを見直す」（目指す姿・柱・ステップ。確定済みなら本人＋WSの合意を取り直す）。キャリアレビューから「記録してプランを見直す」で続けて見直せる。
 - **承認者に本人が入っているタスク**を「確認待ち」にすると判断待ちに上がり、承認で完了になる。

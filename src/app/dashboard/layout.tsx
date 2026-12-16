@@ -41,7 +41,7 @@ export default async function DashboardLayout({
         />
         <div className="flex min-w-0 flex-1 flex-col">
           <header className="flex items-center justify-between gap-3 border-b bg-card px-4 py-1.5 text-xs text-muted-foreground md:px-8">
-            <span>AI相談は試作版です（決まった質問と標準テンプレートで回答します）</span>
+            <span>AIの回答や案は下書きです。確かめてから使ってください</span>
             <span className="flex items-center gap-3">
               <span className="hidden sm:inline">
                 {ymd(now)}（{weekday(now)}）

@@ -3,7 +3,8 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { client } from "@/lib/orpc/client";
-import type { AiBlock } from "@/lib/domain/ai";
+import { blocksToText, type AiBlock } from "@/lib/domain/ai";
+import type { OptionDraft } from "@/lib/domain/plan-generator";
 import type { PillarKey } from "@/lib/domain/types";
 import { man, md, yen, ymd } from "@/lib/domain/calc";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,14 @@ export interface AiProjectInfo {
   hasPlan: boolean;
   hasLive: boolean;
 }
-type Msg = { role: "user"; text: string } | { role: "ai"; blocks: AiBlock[] };
+type Msg = { role: "user"; text: string } | { role: "ai"; blocks: AiBlock[]; failed?: boolean };
+/** 質問の候補。planFor があるものは、その企画の進め方の案を作る */
+interface Chip {
+  text: string;
+  planFor?: string;
+}
+/** 続きの質問で AI に渡す、直近のやりとりの数 */
+const HISTORY = 10;
 
 /** どの画面からでも開ける AI 相談パネル。開いている画面（アーティスト・企画）を文脈として渡す */
 export function AiPanel({ artists, projects }: { artists: AiArtistInfo[]; projects: AiProjectInfo[] }) {
@@ -42,18 +50,18 @@ export function AiPanel({ artists, projects }: { artists: AiArtistInfo[]; projec
   const artist = project ? (artists.find((a) => a.id === project.artistId) ?? null) : am && am[1] !== "new" ? (artists.find((a) => a.id === am[1]) ?? null) : null;
   const contextLabel = project ? `企画：${project.title}` : artist ? `${artist.name} のキャリアプラン` : "全体";
 
-  const chips: string[] = (() => {
-    if (project && !project.hasPlan) return ["この企画の進め方の案を3つ出して", ...(project.hasLive ? ["このライブの規模で無理がない？"] : [])];
-    if (project) return ["この企画の目標は、キャリアのゴールに対して妥当？", "遅れているタスクの影響は？"];
+  const chips: Chip[] = (() => {
+    if (project && !project.hasPlan) return [{ text: "この企画の進め方の案を3つ出して", planFor: project.id }, ...(project.hasLive ? [{ text: "このライブの規模で無理がない？" }] : [])];
+    if (project) return [{ text: "この企画の目標は、キャリアのゴールに対して妥当？" }, { text: "遅れているタスクの影響は？" }];
     if (artist) {
       const draft = projects.find((p) => p.artistId === artist.id && !p.hasPlan);
       return [
-        ...(draft ? [`「${draft.title}」の進め方の案を3つ出して`] : []),
-        `${artist.nextStepLabel ?? "次"}のステップに向けて、どんな企画が考えられる？`,
-        `いまのペースで${artist.horizon}のゴールに届きそう？`,
+        ...(draft ? [{ text: `「${draft.title}」の進め方の案を3つ出して`, planFor: draft.id }] : []),
+        { text: `${artist.nextStepLabel ?? "次"}のステップに向けて、どんな企画が考えられる？` },
+        { text: `いまのペースで${artist.horizon}のゴールに届きそう？` },
       ];
     }
-    return ["今週、優先して判断すべきことは？", "キャリアの進み具合が遅れているアーティストは？"];
+    return [{ text: "今週、優先して判断すべきことは？" }, { text: "キャリアの進み具合が遅れているアーティストは？" }];
   })();
 
   useEffect(() => {
@@ -66,33 +74,44 @@ export function AiPanel({ artists, projects }: { artists: AiArtistInfo[]; projec
     return () => window.removeEventListener("wse:open-ai", h);
   }, []);
 
-  async function ask(text?: string) {
-    const question = (text ?? q).trim();
+  async function ask(chip?: Chip) {
+    const question = (chip?.text ?? q).trim();
     if (!question || busy) return;
+    const history = msgs
+      .filter((m) => m.role === "user" || !m.failed)
+      .slice(-HISTORY)
+      .map((m) => ({ role: m.role, text: (m.role === "user" ? m.text : blocksToText(m.blocks)).slice(0, 8000) }));
     setQ("");
     setMsgs((m) => [...m, { role: "user", text: question }]);
     setBusy(true);
     try {
-      const r = await client.ai.ask({ question, artistId: artist?.id, projectId: project?.id });
+      const r = await client.ai.ask({ question, artistId: artist?.id, projectId: project?.id, planFor: chip?.planFor, history });
       setMsgs((m) => [...m, { role: "ai", blocks: r.blocks }]);
     } catch (e) {
-      setMsgs((m) => [...m, { role: "ai", blocks: [{ type: "text", text: `エラー：${e instanceof Error ? e.message : "回答を取得できませんでした"}` }] }]);
+      setMsgs((m) => [...m, { role: "ai", failed: true, blocks: [{ type: "text", text: `エラー：${e instanceof Error ? e.message : "回答を取得できませんでした"}` }] }]);
     } finally {
       setBusy(false);
     }
   }
-  async function preview(projectId: string, option: "A" | "B" | "C") {
+  async function preview(projectId: string, option: "A" | "B" | "C", draft: OptionDraft) {
     setMsgs((m) => [...m, { role: "user", text: `案${option}で計画を作って` }]);
     setBusy(true);
     try {
-      const r = await client.ai.preview({ projectId, option });
+      const r = await client.ai.preview({ projectId, option, draft });
       setMsgs((m) => [...m, { role: "ai", blocks: r.blocks }]);
+    } catch (e) {
+      toast(`エラー：${e instanceof Error ? e.message : "計画を作れませんでした"}`);
     } finally {
       setBusy(false);
     }
   }
-  async function apply(projectId: string, option: "A" | "B" | "C") {
-    await client.projects.applyPlan({ projectId, option });
+  async function apply(projectId: string, option: "A" | "B" | "C", draft: OptionDraft) {
+    try {
+      await client.projects.applyPlan({ projectId, option, draft });
+    } catch (e) {
+      toast(`エラー：${e instanceof Error ? e.message : "反映できませんでした"}`);
+      return;
+    }
     setMsgs((m) => [...m, { role: "ai", blocks: [{ type: "text", text: "企画に反映しました。スケジュールを表示しています。" }] }]);
     toast(`案${option}を企画に反映しました（下書き）`);
     router.push(`/dashboard/projects/${projectId}/schedule`);
@@ -150,14 +169,15 @@ export function AiPanel({ artists, projects }: { artists: AiArtistInfo[]; projec
                   <span key={k} className="size-1.5 animate-pulse rounded-full bg-slate-400" style={{ animationDelay: `${k * 150}ms` }} />
                 ))}
               </span>
+              <span className="ml-2 text-xs text-muted-foreground">社内データを読んで考えています</span>
             </AiBubble>
           )}
         </div>
         {!busy && (
           <div className="flex flex-col gap-1.5 px-5 pb-1 pt-2.5">
             {chips.map((c) => (
-              <button key={c} onClick={() => ask(c)} className="rounded-xl border bg-card px-3 py-2 text-left text-[12.5px] text-slate-600 hover:border-primary hover:text-primary">
-                {c}
+              <button key={c.text} onClick={() => ask(c)} className="rounded-xl border bg-card px-3 py-2 text-left text-[12.5px] text-slate-600 hover:border-primary hover:text-primary">
+                {c.text}
               </button>
             ))}
           </div>
@@ -169,7 +189,7 @@ export function AiPanel({ artists, projects }: { artists: AiArtistInfo[]; projec
             ask();
           }}
         >
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="相談したいことを入力" className="h-10 flex-1 rounded-xl border px-3 text-sm outline-none focus:border-primary" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="相談したいことを入力" maxLength={2000} className="h-10 flex-1 rounded-xl border px-3 text-sm outline-none focus:border-primary" />
           <Button type="submit" disabled={busy}>
             送信
           </Button>
@@ -190,8 +210,8 @@ function Block({
   onAddIdea,
 }: {
   b: AiBlock;
-  onPreview: (projectId: string, option: "A" | "B" | "C") => void;
-  onApply: (projectId: string, option: "A" | "B" | "C") => void;
+  onPreview: (projectId: string, option: "A" | "B" | "C", draft: OptionDraft) => void;
+  onApply: (projectId: string, option: "A" | "B" | "C", draft: OptionDraft) => void;
   onAddIdea: (artistId: string, step: number, title: string, pillars: PillarKey[]) => void;
 }) {
   switch (b.type) {
@@ -215,6 +235,7 @@ function Block({
               <b className="block leading-snug">
                 案{o.key}：{o.title}
               </b>
+              <p className="mt-1 text-[12.5px]">{o.reason}</p>
               <dl className="my-2 grid grid-cols-[84px_1fr] gap-x-2 gap-y-0.5 text-xs">
                 {o.singles.length > 0 && (
                   <>
@@ -242,12 +263,15 @@ function Block({
                 <dd>{man(o.total)}</dd>
                 <dt className="text-muted-foreground">ゴールへの効き方</dt>
                 <dd>
-                  月間リスナー {o.listenersTarget.toLocaleString("ja-JP")}人想定{o.goalShare ? `（ゴールの${o.goalShare}%）` : ""}
+                  企画の目標 {o.listenersTarget.toLocaleString("ja-JP")}人{o.goalShare ? `（ゴールの${o.goalShare}%）` : ""}
                   {o.show ? `／必要転換率 ${o.required.toFixed(2)}%` : ""}
                 </dd>
               </dl>
-              <div className="mb-2 rounded-md bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">{o.risk}</div>
-              <Button size="sm" onClick={() => onPreview(b.projectId, o.key)}>
+              <div className="mb-2 rounded-md bg-slate-50 px-2.5 py-1.5 text-xs text-slate-600">
+                <p>{o.risk}</p>
+                {o.facts && <p className="mt-1 text-slate-500">{o.facts}</p>}
+              </div>
+              <Button size="sm" onClick={() => onPreview(b.projectId, o.key, o.draft)}>
                 この案で計画を作る
               </Button>
             </div>
@@ -298,7 +322,7 @@ function Block({
               </div>
             ))}
           </div>
-          <Button size="sm" className="mt-2.5" onClick={() => onApply(b.projectId, b.option)}>
+          <Button size="sm" className="mt-2.5" onClick={() => onApply(b.projectId, b.option, b.draft)}>
             企画に反映する
           </Button>
         </div>

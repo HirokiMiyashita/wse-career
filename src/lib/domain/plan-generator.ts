@@ -6,7 +6,7 @@ import { STANDARD_TEMPLATE, type Anchor, type Condition, type MilestoneRef, type
 /**
  * 進め方の案と、採用した案を「日程・担当・予算・タスク」に展開する標準テンプレート。
  * 企画の種類（作品のリリース／ライブ）と目標から、今日を起点に3つの案を作る。
- * AI（LLM）を入れるときは、案のパラメータ（日程・規模・本数）を AI に出させ、展開はこのテンプレートで行う想定。
+ * AI の案は、組み立て方（先行曲の本数・間隔・規模など）だけを AI が決め、日付・予算・タスクはここで計算する（optionFromDraft）。
  */
 export type OptionKey = "A" | "B" | "C";
 export interface PlanOption {
@@ -26,6 +26,8 @@ export interface PlanOption {
   listenersTarget: number;
   mvCount: number;
   risk: string;
+  /** 目標の期限を過ぎるときの注意 */
+  overdue?: string;
 }
 
 const RELEASE_TYPES = ["アルバム", "EP", "シングル"];
@@ -62,32 +64,34 @@ export function planStart(now: string) {
   return nextMonday(now);
 }
 
+/** 案の日程と規模から、計算で分かる注意点 */
+function optionNotes(o: Omit<PlanOption, "risk">, p: Project, bm: Benchmarks) {
+  const record = p.model.record;
+  const notes: string[] = [];
+  if (o.announce && o.show) {
+    const weeks = Math.round(diffDays(o.announce, o.show) / 7);
+    if (weeks < bm.announceWeeksMin) notes.push(`告知から本番まで${weeks}週。社内の目安（${bm.announceWeeksMin}〜${bm.announceWeeksMax}週）より短い。`);
+    else notes.push(`告知から本番まで${weeks}週で、社内の目安（${bm.announceWeeksMin}〜${bm.announceWeeksMax}週）の範囲内。`);
+  }
+  if (o.show && o.listenersTarget) {
+    const req = (o.capacity / o.listenersTarget) * 100;
+    notes.push(`満員に必要な転換率${req.toFixed(2)}%（${record ? `本人実績 ${record}%・` : ""}社内実績 ${bm.convMin}〜${bm.convMax}%）${req > Math.max((record ?? 0) * 1.25, bm.convMax) ? "で、実績を大きく上回る。" : "で、実績の範囲に近い。"}`);
+  }
+  if (o.mvCount > 1) notes.push("MV2本で費用が増える。");
+  return notes.join("");
+}
+
 export function buildOptions(p: Project, artist: Artist, now: string, bm: Benchmarks = DEFAULT_BENCHMARKS): PlanOption[] {
   const { releaseName, liveName, listenersGoal, liveGoal } = projectShape(p);
   const start = planStart(now);
   const listenersNow = listenersGoal?.now ?? artist.plan.pillars.find((x) => x.id === "fan")?.kpis[0]?.now ?? 0;
   const listeners = listenersGoal?.target || Math.max(p.model.listeners, listenersNow) || 10000;
   const capacity = liveGoal?.target || p.model.capacity || 200;
-  const record = p.model.record ?? 1.0;
   const rel = releaseName ?? "";
   const live = liveName ?? "ライブ";
   const isSingle = releaseName === "シングル";
 
-  const risk = (o: Omit<PlanOption, "risk">) => {
-    const notes: string[] = [];
-    if (o.announce && o.show) {
-      const weeks = Math.round(diffDays(o.announce, o.show) / 7);
-      if (weeks < bm.announceWeeksMin) notes.push(`告知から本番まで${weeks}週。社内の目安（${bm.announceWeeksMin}〜${bm.announceWeeksMax}週）より短い。`);
-      else notes.push(`告知から本番まで${weeks}週で、社内の目安（${bm.announceWeeksMin}〜${bm.announceWeeksMax}週）の範囲内。`);
-    }
-    if (o.show && o.listenersTarget) {
-      const req = (o.capacity / o.listenersTarget) * 100;
-      notes.push(`満員に必要な転換率${req.toFixed(2)}%（本人実績 ${record}%・社内実績 ${bm.convMin}〜${bm.convMax}%）${req > Math.max(record * 1.25, bm.convMax) ? "で、実績を大きく上回る。" : "で、実績の範囲に近い。"}`);
-    }
-    if (o.mvCount > 1) notes.push("MV2本で費用が増える。");
-    return notes.join("");
-  };
-  const make = (o: Omit<PlanOption, "risk">): PlanOption => ({ ...o, risk: risk(o) });
+  const make = (o: Omit<PlanOption, "risk">): PlanOption => ({ ...o, risk: optionNotes(o, p, bm) });
 
   // 作品だけ／ライブだけ／両方 で日程の組み方を変える
   if (releaseName && liveName) {
@@ -128,6 +132,77 @@ export function buildOptions(p: Project, artist: Artist, now: string, bm: Benchm
     make({ key: "B", title: `告知12週・先行チケットあり → ${live}`, singles: [], release: null, releaseName: "", announce: addDays(bShow, -84), show: bShow, showName: `${live}（キャパ${capacity}）`, capacity, listenersTarget: Math.round(listeners * 1.1), mvCount: 0 }),
     make({ key: "C", title: `小さめの会場で${live}（手応えを測る）`, singles: [], release: null, releaseName: "", announce: addDays(cShow, -56), show: cShow, showName: `${live}（キャパ${Math.round(capacity * 0.6)}）`, capacity: Math.round(capacity * 0.6), listenersTarget: listeners, mvCount: 0 }),
   ];
+}
+
+/** AI が決める、案の組み立て方。日付や金額は入れない */
+export interface OptionDraft {
+  title: string;
+  reason: string;
+  risk: string;
+  /** 計画の開始から、最初の配信（ライブだけの企画は告知開始）までの週 */
+  prepWeeks: number;
+  /** 先行曲の本数と間隔 */
+  singles: number;
+  singleIntervalWeeks: number;
+  /** 最後の先行曲から発売までの週 */
+  releaseGapWeeks: number;
+  mvCount: number;
+  /** 告知開始から公演までの週 */
+  announceWeeks: number;
+  /** 発売から公演までの週 */
+  showAfterReleaseWeeks: number;
+  /** 企画の動員目標に対する、会場の規模（%） */
+  capacityPercent: number;
+}
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(n)));
+
+/** 組み立て方から日程と規模を計算する。範囲を外れた値は、実行できる範囲に収める */
+export function optionFromDraft(key: OptionKey, d: OptionDraft, p: Project, artist: Artist, now: string, bm: Benchmarks = DEFAULT_BENCHMARKS): PlanOption {
+  const { releaseName, liveName, listenersGoal, liveGoal } = projectShape(p);
+  const start = planStart(now);
+  const weeks = (from: string, n: number) => addDays(from, n * 7);
+  const announceWeeks = clamp(d.announceWeeks, 4, 20);
+  const singles: string[] = [];
+  let release: string | null = null;
+  if (releaseName) {
+    const first = friday(weeks(start, clamp(d.prepWeeks, 6, 60)));
+    const count = releaseName === "シングル" ? 0 : clamp(d.singles, 0, 3);
+    for (let i = 0; i < count; i++) singles.push(friday(weeks(first, i * clamp(d.singleIntervalWeeks, 2, 12))));
+    release = count ? friday(weeks(singles[count - 1], clamp(d.releaseGapWeeks, 2, 12))) : first;
+  }
+  const live = liveName ?? (releaseName ? null : "ライブ");
+  let show: string | null = null;
+  let announce: string | null = null;
+  if (live) {
+    show = release ? saturday(weeks(release, clamp(d.showAfterReleaseWeeks, 1, 26))) : saturday(weeks(start, clamp(d.prepWeeks, 4, 60) + announceWeeks));
+    announce = weeks(show, -announceWeeks);
+    // 発売日の前後1週間なら、発売と同時に発表する
+    if (release && Math.abs(diffDays(release, announce)) <= 7) announce = release;
+    const earliest = weeks(start, 3);
+    if (announce < earliest) announce = earliest;
+  }
+  const goal = liveGoal?.target || p.model.capacity;
+  const capacity = live ? Math.max(10, Math.round(((goal || 200) * clamp(d.capacityPercent, 30, 100)) / 100 / 10) * 10) : 0;
+  const fan = artist.plan.pillars.find((x) => x.id === "fan")?.kpis[0];
+  const o: Omit<PlanOption, "risk"> = {
+    key,
+    title: d.title,
+    singles,
+    release,
+    releaseName: releaseName ?? "",
+    announce,
+    show,
+    showName: live ? `${live}（キャパ${capacity}）` : "",
+    capacity,
+    // 案によってリスナーが何割伸びるかは実績がないため、企画の目標のまま比べる
+    listenersTarget: listenersGoal?.target || p.model.listeners || fan?.now || 0,
+    mvCount: releaseName ? clamp(d.mvCount, 0, 2) : 0,
+  };
+  // 期限は「2027-06」「2027-06-30」のどちらか（未定もある）
+  const last = show ?? release;
+  const over = last ? p.goals.filter((g) => /^\d{4}-\d{2}/.test(g.due) && last.slice(0, g.due.length) > g.due) : [];
+  const overNote = over.length ? `${show ? "公演" : "発売"}が、目標の期限（${[...new Set(over.map((g) => `${g.label} ${g.due.replace(/-/g, "/")}`))].join("、")}）を過ぎる。` : "";
+  return { ...o, overdue: overNote || undefined, risk: overNote + optionNotes(o, p, bm) + (live && !goal ? "動員の目標が未定のため、200人を基準に仮置きした規模。" : "") };
 }
 
 /** テンプレートの中身（DB の行・標準テンプレートのどちらでも） */

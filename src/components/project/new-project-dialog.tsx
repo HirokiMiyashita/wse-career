@@ -190,7 +190,7 @@ export function NewProjectDialog({ artists, artistId, step: initialStep, idea, o
           <div className="grid items-start gap-2.5 sm:grid-cols-2">
             <div className="rounded-xl border border-indigo-200 p-4">
               <b>AIに進め方の案を出してもらう</b>
-              <p className="mb-3 mt-1.5 text-[12.5px] text-slate-500">目標と過去の実績から2〜3案を比べ、選んだ案をタスクにする</p>
+              <p className="mb-3 mt-1.5 text-[12.5px] text-slate-500">目標・本人の考え・過去の振り返りから3案を比べ、選んだ案をタスクにする</p>
               <Button size="sm" disabled={saving} onClick={() => finish("ai")}>
                 作成してAIに相談
               </Button>

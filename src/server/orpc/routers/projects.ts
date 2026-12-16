@@ -3,10 +3,11 @@ import { z } from "zod";
 import { addDays, fmt, isImportantChange, today, setKpiNow } from "@/lib/domain/calc";
 import type { Change, Goal, Project } from "@/lib/domain/types";
 import { applyPatch, assessSchedule, findMilestone } from "@/lib/domain/schedule";
-import { buildOptions, generatePlan, projectShape, type OptionKey } from "@/lib/domain/plan-generator";
+import { buildOptions, generatePlan, optionFromDraft, projectShape, type OptionKey } from "@/lib/domain/plan-generator";
 import { getBenchmarks, getTemplate, getArtist, getProject, insertApproval, insertKnowledge, insertProject, listProjects, mutateArtist, mutateProject, newId } from "@/server/repo";
 import { readBreakdown } from "@/server/ai/claude";
 import { authedProcedure, employeeProcedure } from "../base";
+import { optionDraftSchema } from "./option-draft";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const LIVE_TYPES = ["ワンマン", "ツアー", "対バン・イベント", "企画ライブ"];
@@ -416,13 +417,16 @@ export const projectsRouter = {
 
   /** 進め方の案（またはテンプレート＝案A）を企画に反映（共同承認前の下書き） */
   applyPlan: authedProcedure
-    .input(z.object({ projectId: z.string(), option: z.enum(["A", "B", "C"]), source: z.enum(["ai", "template"]).default("ai"), templateId: z.string().optional() }))
+    .input(z.object({ projectId: z.string(), option: z.enum(["A", "B", "C"]), source: z.enum(["ai", "template"]).default("ai"), draft: optionDraftSchema.optional(), templateId: z.string().optional() }))
     .handler(async ({ input, context }) => {
       const sb = context.supabase;
       const now = today();
       const current = await getProject(sb, input.projectId);
       const artist = await getArtist(sb, current.artistId);
-      const o = buildOptions(current, artist, now, await getBenchmarks(sb)).find((x) => x.key === (input.option as OptionKey))!;
+      if (current.phase >= 2) throw new ORPCError("BAD_REQUEST", { message: "共同承認に進んだ企画の計画は置き換えられません。「変更を記録」から行ってください" });
+      if (input.source === "ai" && !input.draft) throw new ORPCError("BAD_REQUEST", { message: "AIの案が見つかりません。もう一度「進め方の案」を出してください" });
+      const bm = await getBenchmarks(sb);
+      const o = input.source === "ai" && input.draft ? optionFromDraft(input.option, input.draft, current, artist, now, bm) : buildOptions(current, artist, now, bm).find((x) => x.key === (input.option as OptionKey))!;
       const tpl = await getTemplate(sb, input.templateId && input.templateId !== "standard" ? input.templateId : null);
       await mutateProject(sb, input.projectId, (p) => {
         const g = generatePlan(o, p, now, tpl);
