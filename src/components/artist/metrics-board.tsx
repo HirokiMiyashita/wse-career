@@ -33,7 +33,7 @@ function Change({ c }: { c: Comparison | null }) {
 export function SyncButton({ artistId }: { artistId: string }) {
   const { run, pending } = useAction();
   return (
-    <Button variant="outline" disabled={pending} onClick={() => run(() => client.artists.syncMetrics({ artistId }), "数字を取り込みました")}>
+    <Button variant="outline" disabled={pending} onClick={() => run(() => client.artists.syncMetrics({ artistId }), (r) => (r.missed.length ? `数字を取り込みました（${r.missed.join("・")}は取れなかったため、前のままです）` : "数字を取り込みました"))}>
       {pending ? "取り込み中…" : "いま取り込む"}
     </Button>
   );

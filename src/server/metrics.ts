@@ -3,10 +3,11 @@ import { ORPCError } from "@orpc/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, today } from "@/lib/domain/calc";
 import { addMonths, METRICS, type MetricPoint, type MetricSeries } from "@/lib/domain/metrics";
+import { mergePlaylists, PLAYLIST_PLATFORMS, type PlaylistPlatform } from "@/lib/domain/audience";
 import { releaseEffects, type Release, type ReleaseEffect } from "@/lib/domain/chartmetric";
 import type { Artist } from "@/lib/domain/types";
 import { dailyPlays, fillDaily, PLAYS, toTrend, type PlaysKey, type Trend } from "@/lib/domain/trends";
-import { fetchArtistStat, fetchReleases, fetchTrackPlays } from "./chartmetric";
+import { fetchArtistStat, fetchPlaylists, fetchRegions, fetchReleases, fetchTrackPlays } from "./chartmetric";
 import { mutateArtist } from "./repo";
 
 /** 一覧・表に使う月数（前年比のために2年分） */
@@ -65,10 +66,11 @@ async function save(sb: SupabaseClient, artistId: string, metric: string, points
 }
 
 /**
- * Chartmetric から取り込む（1リクエスト $0.01。サービスごとに1、作品の一覧に1、Spotify の再生数に最大24）。
+ * Chartmetric から取り込む（1リクエスト $0.01。サービスごとに1、作品の一覧に1、Spotify の再生数に最大24。
+ * 地域とプレイリスト2サービスは各 $0.02）。
  * 料金は期間の長さで変わらないので、毎回すべての期間を取り直し、あとから直された値も反映する。
  */
-export async function syncMetrics(sb: SupabaseClient, artist: Artist): Promise<{ saved: number }> {
+export async function syncMetrics(sb: SupabaseClient, artist: Artist): Promise<{ saved: number; missed: string[] }> {
   const link = artist.plan.chartmetric;
   if (!link) throw new ORPCError("BAD_REQUEST", { message: "先に Chartmetric のアーティストを選んでください" });
   let saved = 0;
@@ -82,13 +84,29 @@ export async function syncMetrics(sb: SupabaseClient, artist: Artist): Promise<{
   const { list, ...counts } = await fetchReleases(link.id);
   const { tracks, stats, share } = await fetchTrackPlays(link.id, SINCE);
   saved += await save(sb, artist.id, "spotify_daily_streams" satisfies PlaysKey, dailyPlays(tracks));
+  // 地域とプレイリストは参考の情報なので、取れなくてもほかの数字は保存し、前の値を残す
+  const missed: string[] = [];
+  const optional = <T,>(what: string, p: Promise<T>) =>
+    p.catch((e) => {
+      console.error(`Chartmetric ${what}`, e);
+      missed.push(what);
+      return undefined;
+    });
+  const platforms = Object.keys(PLAYLIST_PLATFORMS) as PlaylistPlatform[];
+  const [regions, ...lists] = await Promise.all([optional("地域", fetchRegions(link.id)), ...platforms.map((p) => optional(`${PLAYLIST_PLATFORMS[p]} のプレイリスト`, fetchPlaylists(link.id, p)))]);
   await mutateArtist(sb, artist.id, (a) => {
     if (a.plan.chartmetric?.id !== link.id) return;
     const at = today();
     const fresh = listeners && listeners.date >= addDays(at, -30) ? { value: listeners.value, date: listeners.date } : null;
     Object.assign(a.plan.chartmetric, { streams: { tracks: tracks.length, share }, latest: { at, listeners: fresh, ...counts }, releases: list, tracks: stats });
+    if (regions) a.plan.chartmetric.regions = regions;
+    const before = a.plan.chartmetric.playlists;
+    platforms.forEach((p, i) => {
+      const next = lists[i];
+      if (next && a.plan.chartmetric) a.plan.chartmetric.playlists = mergePlaylists(a.plan.chartmetric.playlists, p, next, at, !before);
+    });
   });
-  return { saved };
+  return { saved, missed };
 }
 
 /** 別のアーティストに選び直したときに、前の数字が混ざらないように消す */

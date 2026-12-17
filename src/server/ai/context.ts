@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { calcModel, currentStep, diffDays, fmt, formatKpi, formatNow, isLate, pillarProgress, planChecks, progress, today, weekday } from "@/lib/domain/calc";
 import { DEAL_STAGES, PHASES, WS_NAME, type Benchmarks } from "@/lib/domain/constants";
+import { countryShares, domesticAreas, playlistText, sharePct } from "@/lib/domain/audience";
 import { currentAudience, effectText, RELEASE_LABEL, topTracks, type Audience } from "@/lib/domain/chartmetric";
 import { monthlyTargets } from "@/lib/domain/growth";
 import { METRICS, monthly, type MetricSeries } from "@/lib/domain/metrics";
@@ -69,6 +70,14 @@ function artistDetail(a: Artist, series: MetricSeries[], deals: Deal[], trends: 
       trends.effects.filter((e) => !e.readyOn).slice(0, 8).map((e) => `- ${e.date}「${e.title}」（${RELEASE_LABEL[e.type]}）：${effectText(e)}${e.overlaps.length ? `。前後に「${e.overlaps.join("」「")}」も出ている` : ""}`),
     ),
     section("主な曲の Spotify 再生数（直近30日の多い順）", topTracks(pl.chartmetric?.tracks).slice(0, 12).map((t) => `- 「${t.title}」${t.released ?? "発売日不明"}：直近30日 ${t.last30 === null ? "不明" : `${fmt(t.last30)}回`}、累計 ${fmt(t.total)}回`)),
+    section(
+      "リスナーの多い地域（Spotify。会場選び・ツアーの順番の参考。多くは推定なので、順位と大まかな差だけを使い、人数や動員の見込みには換算しない）",
+      [
+        ["国内", domesticAreas(pl.chartmetric?.regions).slice(0, 10)] as const,
+        ["国", countryShares(pl.chartmetric?.regions).slice(0, 6)] as const,
+      ].flatMap(([label, rows]) => (rows.length ? [`- ${label}：${rows.map((r, i) => `${i + 1}位 ${r.name} ${sharePct(r.share)}`).join("、")}（上位に入った分の中での割合、${pl.chartmetric?.regions?.date} 時点）`] : [])),
+    ),
+    section("載っているプレイリスト（編集部・有力なもの。この1年に載り、いまも載っている）", (pl.chartmetric?.playlists ?? []).slice(0, 10).map((p) => `- ${p.addedAt} ${playlistText(p)}`)),
     section("最近のレビュー", pl.reviews.slice(0, 3).map((r) => `- ${r.date} ${r.kind}：${r.summary}。決めたこと：${r.decisions.join("、")}`)),
     section("案件", deals.slice(0, 15).map((d) => `- ${d.date}「${d.title}」${DEAL_STAGES[d.stage] ?? ""}・${d.fee}・次：${d.next}${d.sensitive ? "（本人と協議が必要）" : ""}`)),
   ]);

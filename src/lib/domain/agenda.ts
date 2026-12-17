@@ -1,4 +1,5 @@
 import { currentStep, formatNow, isLate, pillarProgress, progress } from "./calc";
+import { newPlaylists, playlistText } from "./audience";
 import { kpiUpdates } from "./chartmetric";
 import { PHASES } from "./constants";
 import type { Approval, Artist, Project } from "./types";
@@ -15,6 +16,7 @@ export function unreviewedProjects(artist: Artist, projects: Project[]): Project
   });
 }
 
+const PLAYLISTS_SHOWN = 5;
 /** キャリアレビューの議題を、振り返り・柱・企画・判断待ちから自動で作る */
 export function buildAgenda(artist: Artist, projects: Project[], approvals: Approval[], now: string): string[] {
   const pl = artist.plan;
@@ -29,6 +31,8 @@ export function buildAgenda(artist: Artist, projects: Project[], approvals: Appr
   );
   const updates = kpiUpdates(pl);
   if (updates.length) items.push(`Chartmetric の値と違う指標：${updates.map((u) => `${u.label} ${u.from} → ${u.to}`).join("、")}`);
+  const fresh = newPlaylists(pl, now);
+  if (fresh.length) items.push(`新しく載ったプレイリスト：${fresh.slice(0, PLAYLISTS_SHOWN).map((p) => playlistText(p)).join("、")}${fresh.length > PLAYLISTS_SHOWN ? ` ほか${fresh.length - PLAYLISTS_SHOWN}件` : ""}`);
   const cur = currentStep(pl.steps, now);
   const active = projects.filter((p) => p.artistId === artist.id && p.phase < 5);
   active.forEach((p) => {

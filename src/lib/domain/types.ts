@@ -4,6 +4,7 @@
  * の流れをそのまま型にしている。Supabase のテーブルに移すときもこの形を基準にする。
  */
 
+import type { PlaylistEntry, Regions } from "./audience";
 import type { LatestNumbers, Release, TrackStat } from "./chartmetric";
 import type { ListenersPath } from "./growth";
 
@@ -92,6 +93,10 @@ export interface CareerPlan {
     releases?: Release[];
     /** 主な曲の再生数 */
     tracks?: TrackStat[];
+    /** リスナーの多い都市・国 */
+    regions?: Regions;
+    /** いま載っている、編集部・有力なプレイリスト（新しい順） */
+    playlists?: PlaylistEntry[];
   };
   /** 月間リスナーの目標までの道のり（似たアーティストの伸び方から出した候補のうち、人が選んだもの） */
   listenersPath?: ListenersPath;

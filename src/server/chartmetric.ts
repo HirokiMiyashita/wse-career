@@ -2,6 +2,7 @@ import "server-only";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, today } from "@/lib/domain/calc";
+import type { PlaylistEntry, PlaylistPlatform, RegionCount, Regions } from "@/lib/domain/audience";
 import type { LatestNumbers, Release, TrackStat } from "@/lib/domain/chartmetric";
 import type { Peer } from "@/lib/domain/growth";
 import { addMonths, type MetricPoint } from "@/lib/domain/metrics";
@@ -220,4 +221,57 @@ export async function fetchTrackPlays(chartmetricId: number, since: string): Pro
   const end = tracks.flatMap((t) => t.total.at(-1)?.date ?? []).sort().at(-1);
   const stats = picked.map((t, i) => ({ id: t.id, title: t.name, released: t.released, total: t.streams, last30: end ? recentPlays(tracks[i], end) : null }));
   return { tracks, stats, share: unique.length ? Math.round((sum(picked) / sum(unique)) * 100) : 0 };
+}
+
+const CITY_LIMIT = 50;
+const places = z.record(z.string(), z.array(z.object({ timestp: z.string(), code2: z.string().nullish(), listeners: z.coerce.number().nullable(), is_estimate: z.boolean().nullish() }))).nullish();
+const regionsResult = z.object({ obj: z.object({ cities: places, countries: places }).nullable() });
+
+/** リスナーの多い都市・国（1リクエスト $0.02）。値がなければ null */
+export async function fetchRegions(chartmetricId: number): Promise<Regions | null> {
+  const { obj } = await get(`/artist/${chartmetricId}/where-people-listen?${new URLSearchParams({ latest: "true", limit: String(CITY_LIMIT) })}`, regionsResult);
+  const dates: string[] = [];
+  const rows = (x: z.infer<typeof places>): RegionCount[] =>
+    Object.entries(x ?? {}).flatMap(([name, points]) => {
+      const p = points.at(-1);
+      if (!p?.code2 || !p.listeners) return [];
+      dates.push(p.timestp.slice(0, 10));
+      return [{ name, code: p.code2, listeners: p.listeners, estimated: Boolean(p.is_estimate) }];
+    });
+  const cities = rows(obj?.cities);
+  const countries = rows(obj?.countries);
+  return dates.length ? { date: dates.sort().at(-1)!, cities, countries } : null;
+}
+
+const PLAYLIST_LIMIT = 100;
+const PLAYLIST_MONTHS = 12;
+/** 個人が作ったもの（indie）は数が多く、フォロワーが数人のものばかりなので除く */
+const PLAYLIST_FLAGS: Record<PlaylistPlatform, Record<string, string>> = {
+  spotify: { editorial: "true", editorialBrand: "true", newMusicFriday: "true", majorCurator: "true", popularIndie: "true", indie: "false", personalized: "false" },
+  applemusic: { editorial: "true", majorCurator: "true", popularIndie: "true", indie: "false" },
+};
+const playlistsResult = z.object({
+  obj: z.array(
+    z.object({
+      playlist: z.object({ id: z.coerce.number(), name: z.string().nullish(), curator_name: z.string().nullish(), owner_name: z.string().nullish(), editorial: z.boolean().nullish(), followers: z.coerce.number().nullish(), added_at: z.string().nullish() }),
+      track: z.object({ name: z.string().nullish() }).nullish(),
+    }),
+  ).nullable(),
+});
+
+/** この1年に載り、いまも載っているプレイリスト（1リクエスト $0.02）。1曲ごとに返るので、プレイリストごとにまとめる */
+export async function fetchPlaylists(chartmetricId: number, platform: PlaylistPlatform): Promise<Omit<PlaylistEntry, "foundAt">[]> {
+  const q = new URLSearchParams({ since: addMonths(today(), -PLAYLIST_MONTHS), limit: String(PLAYLIST_LIMIT), ...PLAYLIST_FLAGS[platform] });
+  const { obj } = await get(`/artist/${chartmetricId}/${platform}/current/playlists?${q}`, playlistsResult);
+  const by = new Map<number, Omit<PlaylistEntry, "foundAt">>();
+  (obj ?? []).forEach(({ playlist: p, track }) => {
+    const addedAt = p.added_at?.slice(0, 10);
+    if (!addedAt) return;
+    const row = by.get(p.id) ?? { platform, id: p.id, name: p.name?.trim() || "（名前なし）", owner: p.curator_name ?? p.owner_name ?? "作り手不明", editorial: Boolean(p.editorial), followers: p.followers ?? null, addedAt, tracks: [] };
+    const title = track?.name?.trim();
+    if (title && !row.tracks.includes(title)) row.tracks.push(title);
+    if (addedAt > row.addedAt) row.addedAt = addedAt;
+    by.set(p.id, row);
+  });
+  return [...by.values()];
 }

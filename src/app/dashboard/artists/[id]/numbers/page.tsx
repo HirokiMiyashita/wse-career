@@ -6,6 +6,9 @@ import { MonthlyTargets } from "@/components/artist/monthly-targets";
 import { TrendBoard } from "@/components/artist/trend-board";
 import { KpiUpdates } from "@/components/artist/kpi-updates";
 import { ReleaseEffects, TrackTable } from "@/components/artist/release-effects";
+import { PlaylistPanel, RegionPanel } from "@/components/artist/audience-panels";
+import { newPlaylists } from "@/lib/domain/audience";
+import { today } from "@/lib/domain/calc";
 import { kpiUpdates } from "@/lib/domain/chartmetric";
 import { targetBuckets } from "@/lib/domain/trends";
 import { isListenersKpi } from "@/lib/domain/types";
@@ -33,6 +36,8 @@ export default async function ArtistNumbersPage({ params }: { params: Promise<{ 
           <TrendBoard listeners={trends.listeners} plays={trends.plays} targets={path && target !== undefined ? targetBuckets(path, target) : undefined} streams={artist.plan.chartmetric?.streams} />
           <ReleaseEffects effects={trends.effects} className="mb-4" />
           <TrackTable tracks={artist.plan.chartmetric?.tracks} />
+          <RegionPanel regions={artist.plan.chartmetric?.regions} className="mt-4" />
+          <PlaylistPanel playlists={artist.plan.chartmetric?.playlists} fresh={newPlaylists(artist.plan, today())} className="my-4" />
           <MetricsBoard series={series} />
         </>
       ) : (
