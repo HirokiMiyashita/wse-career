@@ -10,7 +10,7 @@ export function Sheet({ open, onClose, children, width = "w-[480px]", modal = tr
   return (
     <>
       {modal && <div className={cn("fixed inset-0 z-50 bg-slate-900/30 transition-opacity", open ? "opacity-100" : "pointer-events-none opacity-0")} onClick={onClose} />}
-      <aside className={cn("fixed inset-y-0 right-0 z-50 flex max-w-full flex-col bg-card shadow-2xl transition-transform duration-200", width, open ? "translate-x-0" : "translate-x-full")}>
+      <aside className={cn("fixed inset-y-0 right-0 z-50 flex max-w-full flex-col bg-card transition-transform duration-200", width, open ? "translate-x-0 shadow-2xl" : "translate-x-full")}>
         <button onClick={onClose} className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-lg text-xl text-slate-500 hover:bg-muted" aria-label="閉じる">
           ×
         </button>

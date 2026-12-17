@@ -134,7 +134,7 @@ export function AiPanel({ artists, projects }: { artists: AiArtistInfo[]; projec
         <span className="hidden sm:inline">AIに相談</span>
       </button>
       )}
-      <aside className={cn("fixed inset-y-0 right-0 z-[55] flex w-[460px] max-w-full flex-col bg-card shadow-2xl transition-transform duration-200", open ? "translate-x-0" : "translate-x-full")}>
+      <aside className={cn("fixed inset-y-0 right-0 z-[55] flex w-[460px] max-w-full flex-col bg-card transition-transform duration-200", open ? "translate-x-0 shadow-2xl" : "translate-x-full")}>
         <div className="relative border-b px-5 py-4">
           <button onClick={() => setOpen(false)} className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-lg text-xl text-slate-500 hover:bg-muted" aria-label="閉じる">
             ×

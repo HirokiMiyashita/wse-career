@@ -25,8 +25,8 @@ export default async function MembersPage() {
   return (
     <>
       <PageHeader title="メンバー" sub="アプリを使う人の一覧。タスクの担当に割り当てられるのは従業員だけです（外部パートナーはタスクに「実行」のタグを付けて管理します）" />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
-        <div className="grid content-start gap-4">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 content-start gap-4">
           <Panel title={`メンバー（${active.length}人）`}>
             <div className="overflow-x-auto">
               <table className="w-full text-[13px]">
@@ -87,7 +87,7 @@ export default async function MembersPage() {
           )}
         </div>
 
-        <div className="grid content-start gap-4">
+        <div className="grid grid-cols-1 content-start gap-4">
           {isAdmin ? (
             <section className="rounded-xl border bg-card p-5 shadow-xs">
               <b>メンバーを招待</b>

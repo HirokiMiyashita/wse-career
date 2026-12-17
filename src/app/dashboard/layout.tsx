@@ -53,7 +53,7 @@ export default async function DashboardLayout({
               </form>
             </span>
           </header>
-          <main className="w-full max-w-[1360px] flex-1 px-4 pb-28 pt-6 md:px-8">{children}</main>
+          <main className="mx-auto w-full max-w-[1680px] flex-1 px-4 pb-28 pt-6 md:px-8">{children}</main>
         </div>
       </div>
       <AiPanel
