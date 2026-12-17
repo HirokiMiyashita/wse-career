@@ -5,8 +5,10 @@ import { unreviewedProjects } from "@/lib/domain/agenda";
 import { ARTIST_COLORS } from "@/lib/domain/constants";
 import { isHex } from "@/lib/domain/color";
 import { ensureLiveGoal, projectShape } from "@/lib/domain/plan-generator";
-import type { Artist, PillarKey, Project } from "@/lib/domain/types";
-import { getArtist, insertApproval, insertArtist, insertProject, listArtists, listProjects, mutateArtist, newId } from "@/server/repo";
+import { retimePath } from "@/lib/domain/growth";
+import { horizonOf, MAX_YEARS, NEXT_PLAN_REF, PLAN_REF, remapStep, yearOf } from "@/lib/domain/plan-period";
+import { isListenersKpi, type Artist, type PillarKey, type Project } from "@/lib/domain/types";
+import { getArtist, insertApproval, insertArtist, insertProject, listArtists, listProjects, mutateArtist, mutateProject, newId, withdrawPlanApprovals } from "@/server/repo";
 import { adviseGrowth, designPortfolio, draftSteps, draftVisions, readInterview } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, loadTrends, syncMetrics } from "@/server/metrics";
@@ -33,7 +35,12 @@ const listenersPathSchema = z.object({
   base: pathPoint,
   points: z.array(pathPoint).min(1),
   basis: z.object({ peers: z.array(z.string()), counts: z.array(z.number().int()), computedAt: z.iso.date() }),
+  retimed: z.boolean().optional(),
 });
+const planPillars = z.array(
+  z.object({ id: pillarKey, name: z.string().min(1), goal: z.string(), kpis: z.array(z.object({ label: z.string().min(1), base: z.number(), now: z.number(), target: z.number(), unit: z.string(), unset: z.boolean().optional() })) }),
+);
+const planStep = z.object({ label: z.string().min(1), text: z.string(), focus: z.array(pillarKey) });
 /** AI に下書きを頼むときに渡す、本人についての情報 */
 const aboutArtist = z.object({
   artistName: z.string(),
@@ -168,7 +175,7 @@ export const artistsRouter = {
         kind: "plan",
         projectId: null,
         artistId: id,
-        ref: "PLAN",
+        ref: PLAN_REF,
         title: `${input.name} のキャリアプランの合意`,
         reason: "キャリアプランの確定には、本人とWSの合意が必要",
         due: input.reviewDate,
@@ -336,31 +343,47 @@ export const artistsRouter = {
     return fetchCurrentNumbers(a.plan.chartmetric.id);
   }),
 
-  /** プランの見直し：目指す姿・柱・ステップを変える。確定済みのプランは下書きに戻し、本人＋WSの合意を取り直す */
+  /** プランの見直し：目指す姿・柱・ステップ・期限を変える。確定済みのプランは下書きに戻し、本人＋WSの合意を取り直す */
   updatePlan: authedProcedure
     .input(
       z.object({
         artistId: z.string(),
         vision: z.string().min(1),
-        pillars: z.array(
-          z.object({ id: pillarKey, name: z.string().min(1), goal: z.string(), kpis: z.array(z.object({ label: z.string().min(1), base: z.number(), now: z.number(), target: z.number(), unit: z.string(), unset: z.boolean().optional() })) }),
-        ),
-        steps: z.array(z.object({ label: z.string().min(1), text: z.string(), focus: z.array(pillarKey) })).min(1),
+        pillars: planPillars,
+        /** from は、もとのステップの番号（新しく足したものは null） */
+        steps: z.array(planStep.extend({ from: z.number().int().min(0).nullable().optional() })).min(1),
         /** 省略すると、いまのものを残す */
         listenersPath: listenersPathSchema.optional(),
+        /** 期限の年。省略すると変えない */
+        horizonYear: z.number().int().optional(),
         reason: z.string().optional(),
       }),
     )
     .handler(async ({ input, context }) => {
       const sb = context.supabase;
+      const from = input.steps.map((s) => s.from);
+      const tracked = from.some((x) => x != null);
+      const move = (step: number) => (tracked ? remapStep(from, step) : Math.min(step, input.steps.length - 1));
       const r = await mutateArtist(sb, input.artistId, (a) => {
         const wasConfirmed = a.plan.status === "確定";
+        const oldYear = yearOf(a.plan.horizon);
+        const year = input.horizonYear ?? oldYear;
+        const before = a.plan.horizon;
+        if (year !== oldYear) {
+          const thisYear = Number(today().slice(0, 4));
+          if (year < thisYear || year > thisYear + MAX_YEARS) throw new ORPCError("BAD_REQUEST", { message: `期限は${thisYear}年末から${thisYear + MAX_YEARS}年末の間で選んでください` });
+          if (wasConfirmed && !input.reason?.trim()) throw new ORPCError("BAD_REQUEST", { message: "期限を変える理由を入力してください" });
+          a.plan.horizon = horizonOf(year);
+          a.plan.years = Math.max(1, a.plan.years + year - oldYear);
+        }
         a.plan.vision = input.vision;
         a.plan.pillars = input.pillars;
         if (input.listenersPath) a.plan.listenersPath = input.listenersPath;
-        // ステップの数が減ったときは、構想中の企画を範囲内に寄せる
-        a.plan.steps = input.steps;
-        a.plan.ideas = a.plan.ideas.map((x) => ({ ...x, step: Math.min(x.step, input.steps.length - 1) }));
+        const path = a.plan.listenersPath;
+        const target = input.pillars.flatMap((p) => p.kpis).find(isListenersKpi)?.target;
+        if (path && target !== undefined && path.points.at(-1)?.date !== `${year}-12-31`) a.plan.listenersPath = retimePath(path, year, target);
+        a.plan.steps = input.steps.map(({ label, text, focus }) => ({ label, text, focus }));
+        a.plan.ideas = a.plan.ideas.map((x) => ({ ...x, step: move(x.step) }));
         if (wasConfirmed) {
           a.plan.status = "下書き";
           a.plan.reviews.unshift({
@@ -368,28 +391,118 @@ export const artistsRouter = {
             kind: "プランの見直し",
             participants: "WS",
             summary: input.reason?.trim() || "キャリアプランを見直した（本人の合意待ち）",
-            decisions: [`目指す姿：${input.vision}`, ...input.steps.map((s) => `${s.label}：${s.text}`)],
+            decisions: [...(year !== oldYear ? [`期限：${before} → ${a.plan.horizon}`] : []), `目指す姿：${input.vision}`, ...input.steps.map((s) => `${s.label}：${s.text}`)],
             nextActions: ["本人と見直した内容を確認し、合意する"],
           });
         }
-        return { wasConfirmed, name: a.name };
+        return { wasConfirmed, name: a.name, confirmedBefore: a.plan.reviews.some((x) => x.kind === "キャリアプラン策定"), horizon: year !== oldYear ? `（期限を${a.plan.horizon}に変更）` : "", due: a.plan.nextReview };
       });
-      if (r.wasConfirmed) {
+      // ステップの番号が変わった企画を、同じステップに置き直す
+      for (const p of (await listProjects(sb)).filter((x) => x.artistId === input.artistId && !x.pastPlan && move(x.step) !== x.step)) {
+        await mutateProject(sb, p.id, (x) => {
+          x.step = move(p.step);
+        });
+      }
+      // 下書きのまま直したときも、片方が済ませた承認は前の内容へのものなので取り直す
+      const { given } = await withdrawPlanApprovals(sb, input.artistId, PLAN_REF);
+      const revision = r.confirmedBefore || r.wasConfirmed;
+      await insertApproval(sb, {
+        id: newId("A"),
+        kind: "plan",
+        projectId: null,
+        artistId: input.artistId,
+        ref: PLAN_REF,
+        title: revision ? `${r.name} のキャリアプランの見直しの合意${r.horizon}` : `${r.name} のキャリアプランの合意${r.horizon}`,
+        reason: revision ? "目指す姿・柱・ステップ・期限を見直したため、本人とWSの合意が必要" : "キャリアプランの確定には、本人とWSの合意が必要",
+        due: revision ? addDays(today(), 14) : r.due,
+        ws: false,
+        artist: false,
+      });
+      return { needsAgreement: r.wasConfirmed || given };
+    }),
+
+  /**
+   * 次の期間のプランを保存する。submit なら合意に出す。
+   * 保存するたびに前の合意は取り下げるので、直す前の内容で切り替わることはない。
+   */
+  saveNextPlan: authedProcedure
+    .input(
+      z.object({
+        artistId: z.string(),
+        /** 開いたときの履歴の数。ほかの人が先に切り替えていたら保存しない */
+        pastCount: z.number().int().min(0),
+        startYear: z.number().int(),
+        years: z.number().int().min(1).max(MAX_YEARS),
+        vision: z.string().trim().min(1, "目指す姿を入力してください"),
+        pillars: planPillars,
+        steps: z.array(planStep).min(1),
+        listenersPath: listenersPathSchema.nullable(),
+        review: z.object({ good: z.array(z.string()), issues: z.array(z.string()), next: z.array(z.string()) }),
+        carry: z.record(z.string(), z.number().int().min(0)),
+        ideas: z.record(z.string(), z.number().int().min(0).nullable()),
+        submit: z.boolean(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const sb = context.supabase;
+      const review = { good: clean(input.review.good), issues: clean(input.review.issues), next: clean(input.review.next) };
+      const thisYear = Number(today().slice(0, 4));
+      if (Math.abs(input.startYear - thisYear) > 1) throw new ORPCError("BAD_REQUEST", { message: "始まりの年が正しくありません。画面を開き直してください" });
+      const current = await getArtist(sb, input.artistId);
+      if (input.submit) {
+        if (current.plan.status === "下書き") throw new ORPCError("BAD_REQUEST", { message: "いまのプランがまだ下書きです。先に、いまのプランの合意を記録してください" });
+        if (![...review.good, ...review.issues, ...review.next].length) throw new ORPCError("BAD_REQUEST", { message: "いまのプランの振り返りを入力してください" });
+        if (input.steps.some((s) => !s.text.trim())) throw new ORPCError("BAD_REQUEST", { message: "ステップの「この時期にやること」をすべて入力してください" });
+      }
+      await withdrawPlanApprovals(sb, input.artistId, NEXT_PLAN_REF);
+      const year = input.startYear + input.years - 1;
+      const last = input.steps.length - 1;
+      const r = await mutateArtist(sb, input.artistId, (a) => {
+        if ((a.plan.past?.length ?? 0) !== input.pastCount) throw new ORPCError("CONFLICT", { message: "すでに次のプランに切り替わっています。画面を開き直してください" });
+        const target = input.pillars.flatMap((p) => p.kpis).find(isListenersKpi)?.target;
+        const path = input.listenersPath && target !== undefined ? (input.listenersPath.points.at(-1)?.date === `${year}-12-31` ? input.listenersPath : retimePath(input.listenersPath, year, target)) : null;
+        a.plan.next = {
+          id: a.plan.next?.id ?? newId("PL"),
+          status: input.submit ? "合意待ち" : "作成中",
+          savedAt: today(),
+          startYear: input.startYear,
+          years: input.years,
+          horizon: horizonOf(year),
+          vision: input.vision,
+          pillars: input.pillars,
+          steps: input.steps,
+          ...(path ? { listenersPath: path } : {}),
+          review,
+          carry: Object.fromEntries(Object.entries(input.carry).map(([id, s]) => [id, Math.min(s, last)])),
+          ideas: Object.fromEntries(Object.entries(input.ideas).map(([id, s]) => [id, s === null ? null : Math.min(s, last)])),
+        };
+        return { name: a.name, horizon: a.plan.next.horizon };
+      });
+      if (input.submit) {
         await insertApproval(sb, {
           id: newId("A"),
           kind: "plan",
           projectId: null,
           artistId: input.artistId,
-          ref: "PLAN",
-          title: `${r.name} のキャリアプランの見直しの合意`,
-          reason: "目指す姿・柱・ステップを見直したため、本人とWSの合意が必要",
+          ref: NEXT_PLAN_REF,
+          title: `${r.name} の次のキャリアプラン（${r.horizon}まで）の合意`,
+          reason: "合意がそろうと、次のプランに切り替わります。それまでは、いまのプランのまま進みます",
           due: addDays(today(), 14),
           ws: false,
           artist: false,
         });
       }
-      return { needsAgreement: r.wasConfirmed };
+      return { ok: true };
     }),
+
+  /** 次のプランの下書きをやめる（いまのプランは変わらない） */
+  discardNextPlan: authedProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => {
+    await withdrawPlanApprovals(context.supabase, input.artistId, NEXT_PLAN_REF);
+    return mutateArtist(context.supabase, input.artistId, (a) => {
+      delete a.plan.next;
+      return { ok: true };
+    });
+  }),
 
   /** ロードマップに構想中の企画を追加 */
   addIdea: authedProcedure

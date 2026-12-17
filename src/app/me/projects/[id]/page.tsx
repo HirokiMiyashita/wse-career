@@ -1,3 +1,4 @@
+import { stepOf } from "@/lib/domain/plan-period";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { api } from "@/lib/orpc/server";
@@ -16,7 +17,7 @@ export default async function MeProjectPage({ params }: { params: Promise<{ id: 
   }
   const { project: p, artist } = data;
   const now = today();
-  const step = artist.plan.steps[p.step] ?? artist.plan.steps[0];
+  const step = stepOf(artist.plan, p) ?? artist.plan.steps[0];
   const mineTasks = p.tasks.filter((t) => t.exec === "artist" && t.status !== "完了").sort((a, b) => a.due.localeCompare(b.due)).slice(0, 8);
   const upcoming = [...openMilestones(p)].sort((a, b) => a.date.localeCompare(b.date));
 

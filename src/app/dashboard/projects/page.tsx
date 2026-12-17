@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { stepOf } from "@/lib/domain/plan-period";
 import { api } from "@/lib/orpc/server";
 import { md, nextMilestone, progress, today } from "@/lib/domain/calc";
 import { ArtistAvatar, Bar, Empty, Note, PageHeader, PhasePill, Tag } from "@/components/app/ui";
@@ -38,7 +39,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {list.map((p) => {
             const a = artists.find((x) => x.id === p.artistId);
-            const st = a?.plan.steps[p.step];
+            const st = a && stepOf(a.plan, p);
             const n = nextMilestone(p, now);
             return (
               <Link key={p.id} href={`/dashboard/projects/${p.id}`} className="relative block overflow-hidden rounded-xl border bg-card p-5 shadow-xs transition hover:border-indigo-200 hover:shadow-md">

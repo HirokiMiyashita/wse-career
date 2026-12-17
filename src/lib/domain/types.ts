@@ -100,6 +100,47 @@ export interface CareerPlan {
   };
   /** 月間リスナーの目標までの道のり（似たアーティストの伸び方から出した候補のうち、人が選んだもの） */
   listenersPath?: ListenersPath;
+  /** 次の期間のプラン（作成中・合意待ち）。合意がそろうまで、いまのプランはそのまま動く */
+  next?: NextPlan;
+  /** 終わったプラン（新しい順） */
+  past?: PastPlan[];
+}
+/** プランの期間全体の振り返り */
+export interface PlanReview {
+  good: string[];
+  issues: string[];
+  next: string[];
+}
+export interface NextPlan {
+  id: string;
+  status: "作成中" | "合意待ち";
+  savedAt: string;
+  startYear: number;
+  years: number;
+  horizon: string;
+  vision: string;
+  pillars: Pillar[];
+  steps: Step[];
+  listenersPath?: ListenersPath;
+  /** いまのプランの振り返り */
+  review: PlanReview;
+  /** 進行中の企画 → 次のプランのステップ */
+  carry: Record<string, number>;
+  /** 構想中の企画 → 次のプランのステップ（null は引き継がない） */
+  ideas: Record<string, number | null>;
+}
+export interface PastPlan {
+  id: string;
+  startedAt: string | null;
+  closedAt: string;
+  horizon: string;
+  vision: string;
+  /** 終わった時点の値 */
+  pillars: Pillar[];
+  steps: Step[];
+  review: PlanReview;
+  /** このプランの間に終わった企画 */
+  projects: { id: string; title: string; step: number }[];
 }
 export interface Interview {
   summary: string;
@@ -281,6 +322,8 @@ export interface Project {
   planSource: string | null;
   /** キャリアプランのどのステップの企画か */
   step: number;
+  /** 前のプランで終わった企画の、そのプランの id（step はそのプランのステップ） */
+  pastPlan?: string;
   pillars: PillarKey[];
   why: string;
   review?: ProjectReview;

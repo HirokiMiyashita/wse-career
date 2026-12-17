@@ -13,7 +13,7 @@ export function MonthlyTargets({ path, target, actual }: { path: ListenersPath; 
   return (
     <div className="text-[13px]">
       <p className="mb-2 text-[12.5px] text-slate-500">
-        「{scenario}」の案{adjusted && `を、最終目標${fmt(target)}人に合わせて調整したもの`}。似たアーティスト{path.basis.peers.length}人の伸び方から計算しています。
+        「{scenario}」の案{adjusted && `を、最終目標${fmt(target)}人に合わせて調整したもの`}{path.retimed && "（期限の変更に合わせて引き直し済み）"}。似たアーティスト{path.basis.peers.length}人の伸び方から計算しています。
       </p>
       {years.map((y) => {
         const list = rows.filter((r) => r.month.startsWith(y));

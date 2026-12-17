@@ -2,7 +2,9 @@ import Link from "next/link";
 import { api } from "@/lib/orpc/server";
 import { budgetSum, currentStep, diffDays, openMilestones, formatKpi, formatNow, kpiProgress, md, nextMilestone, pillarProgress, progress, today, weekday, yen, ymd } from "@/lib/domain/calc";
 import { PHASES } from "@/lib/domain/constants";
-import type { Approval, Project } from "@/lib/domain/types";
+import { NEXT_PLAN_REF } from "@/lib/domain/plan-period";
+import { PastPlans, ReviewLists } from "@/components/artist/plan-results";
+import type { Approval, NextPlan, Project } from "@/lib/domain/types";
 import { Bar, Pill } from "@/components/app/ui";
 import { ApproveButton } from "@/components/me/approve-button";
 import { getCurrentMember } from "@/server/members";
@@ -22,7 +24,44 @@ function Section({ title, sub, children, id }: { title: string; sub?: string; ch
 }
 
 /** 判断待ちの中身（何に承認するのか） */
-function ApprovalDetail({ a, project }: { a: Approval; project: Project | undefined }) {
+function ApprovalDetail({ a, project, next }: { a: Approval; project: Project | undefined; next: NextPlan | undefined }) {
+  if (a.kind === "plan" && a.ref === NEXT_PLAN_REF)
+    return next ? (
+      <div className="space-y-3 text-[13px] leading-relaxed text-slate-600">
+        <p>いまのプランを締めくくり、{next.horizon}までの次のプランに切り替えます。WSと両方の承認がそろうまでは、いまのプランのままです。</p>
+        <div>
+          <b className="text-[12px] text-foreground">{next.horizon}に目指す姿</b>
+          <div className="mt-0.5 font-semibold text-foreground">{next.vision}</div>
+        </div>
+        <div>
+          <b className="text-[12px] text-foreground">目標</b>
+          {next.pillars.map((p) => (
+            <div key={p.id}>
+              ・{p.name}：{p.goal}
+              {p.kpis.map((k) => (
+                <div key={k.label} className="pl-4 text-[12.5px]">
+                  {k.label} {formatNow(k)} → <b>{formatKpi(k.target, k.unit)}</b>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <div>
+          <b className="text-[12px] text-foreground">ステップ</b>
+          {next.steps.map((s) => (
+            <div key={s.label}>
+              ・{s.label}：{s.text}
+            </div>
+          ))}
+        </div>
+        <details>
+          <summary className="cursor-pointer text-[12px] font-semibold text-primary">いまのプランの振り返りを見る</summary>
+          <div className="mt-2">
+            <ReviewLists review={next.review} />
+          </div>
+        </details>
+      </div>
+    ) : null;
   if (a.kind === "plan")
     return (
       <p className="text-[13px] leading-relaxed text-slate-600">
@@ -134,7 +173,7 @@ export default async function MePage() {
                   <div className="text-[15px] font-bold leading-snug">{a.title}</div>
                   {project && a.kind !== "project" && <div className="mt-0.5 text-[12px] text-muted-foreground">{project.title}</div>}
                   <div className="mb-3.5 mt-2.5">
-                    <ApprovalDetail a={a} project={project} />
+                    <ApprovalDetail a={a} project={project} next={pl.next} />
                   </div>
                   <div className="mb-2 text-[11.5px] text-muted-foreground">WS：{a.ws ? "承認済み" : "まだ承認していません"}</div>
                   <ApproveButton approvalId={a.id} />
@@ -197,7 +236,7 @@ export default async function MePage() {
               </div>
               <div className="text-[13px] leading-relaxed text-slate-600">{s.text}</div>
               {mine
-                .filter((p) => p.step === i)
+                .filter((p) => p.step === i && !p.pastPlan)
                 .map((p) => (
                   <Link key={p.id} href={`/me/projects/${p.id}`} className="mt-1.5 flex items-center gap-2 rounded-xl border bg-white px-3 py-2 text-[12.5px]">
                     <span className="min-w-0 flex-1 truncate font-semibold">{p.title}</span>
@@ -273,6 +312,12 @@ export default async function MePage() {
           </div>
         )}
       </Section>
+
+      {pl.past?.length ? (
+        <Section title="これまでのプラン">
+          <PastPlans plans={pl.past} />
+        </Section>
+      ) : null}
 
       <p className="mt-8 text-center text-[11px] text-muted-foreground">次のキャリアレビュー：{ymd(pl.nextReview)}</p>
     </>

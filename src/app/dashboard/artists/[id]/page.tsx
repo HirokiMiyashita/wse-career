@@ -6,6 +6,8 @@ import { api } from "@/lib/orpc/server";
 import { buildAgenda } from "@/lib/domain/agenda";
 import { kpiUpdates } from "@/lib/domain/chartmetric";
 import { diffDays, nextMilestone, progress, today, ymd } from "@/lib/domain/calc";
+import { NEXT_PLAN_REF, renewalText } from "@/lib/domain/plan-period";
+import { NextPlanBanner } from "@/components/artist/next-plan-banner";
 import { getArtistOr404 } from "@/server/queries";
 import { Button } from "@/components/ui/button";
 import { CareerMap } from "@/components/artist/career-map";
@@ -22,14 +24,15 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
   const origin = `${h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
   const pl = artist.plan;
   const now = today();
-  const planApproval = approvals.find((a) => a.kind === "plan" && a.artistId === id) ?? null;
+  const planApproval = approvals.find((a) => a.kind === "plan" && a.ref !== NEXT_PLAN_REF && a.artistId === id) ?? null;
   const cards = projects
-    .filter((p) => p.artistId === id)
+    .filter((p) => p.artistId === id && !p.pastPlan)
     .map((p) => ({ id: p.id, title: p.title, types: p.types, phase: p.phase, step: p.step, pillars: p.pillars, progress: progress(p), hasPlan: p.tasks.length > 0, next: nextMilestone(p, now) }));
 
   return (
     <>
       {pl.status === "下書き" && planApproval && <DraftBanner approval={planApproval} reviewDate={pl.nextReview} />}
+      <NextPlanBanner artist={artist} approvals={approvals} now={now} />
       <AccessCard artistId={id} artistName={artist.name} access={access} origin={origin} />
       <section className="rounded-xl border bg-linear-to-b from-white to-indigo-50/40 p-5 shadow-xs">
         {pl.purpose ? (
@@ -69,6 +72,11 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
         <Button variant="outline" asChild>
           <Link href={`/dashboard/artists/${id}/edit`}>プランを見直す</Link>
         </Button>
+        {!renewalText(pl, now) && (
+          <Button variant="outline" asChild>
+            <Link href={`/dashboard/artists/${id}/next`}>次のプランを作る</Link>
+          </Button>
+        )}
         <ReviewButton artist={artist} agenda={buildAgenda(artist, projects, approvals, now)} />
       </section>
       <ScopeCard scope={pl.scope} />

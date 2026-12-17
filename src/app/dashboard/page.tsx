@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { renewal, renewalText } from "@/lib/domain/plan-period";
 import { api } from "@/lib/orpc/server";
 import { currentStep, diffDays, isLate, md, openMilestones, pillarProgress, today, weekday, ymd } from "@/lib/domain/calc";
 import { ArtistAvatar, Bar, PageHeader, Panel, Pill, Tag } from "@/components/app/ui";
@@ -81,6 +82,7 @@ export default async function DashboardPage() {
                 <Tag variant={rv <= 7 ? "primary" : "default"}>
                   次のレビュー {md(pl.nextReview)}（{rv >= 0 ? `あと${rv}日` : `${-rv}日経過`}）
                 </Tag>
+                {renewalText(pl, now) && <Pill tone={renewal(pl, now).left < 0 ? "late" : "wait"}>{pl.next ? `次のプラン ${pl.next.status}` : "次のプランを考える時期"}</Pill>}
                 {ap > 0 && <Pill tone="wait">判断待ち {ap}</Pill>}
                 {late > 0 && <Pill tone="late">遅れ {late}</Pill>}
               </div>

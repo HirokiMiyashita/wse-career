@@ -1,3 +1,4 @@
+import { stepOf } from "@/lib/domain/plan-period";
 import { isLate, today } from "@/lib/domain/calc";
 import { PHASES } from "@/lib/domain/constants";
 import { getProjectOr404 } from "@/server/queries";
@@ -11,7 +12,7 @@ import { cn } from "@/lib/utils";
 export default async function ProjectLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { project: p, artist } = await getProjectOr404(id);
-  const step = artist.plan.steps[p.step] ?? artist.plan.steps[0];
+  const step = stepOf(artist.plan, p) ?? artist.plan.steps[0];
   const base = `/dashboard/projects/${id}`;
   const now = today();
   const pendingChanges = p.changes.filter((c) => c.status === "判断待ち").length;

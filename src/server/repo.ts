@@ -196,6 +196,16 @@ export async function updateApproval(sb: Sb, id: string, patch: Partial<Pick<App
   if (error) fail("判断待ちの更新", error);
 }
 
+/** まだ確定していない、プランの合意（ref ごと）を取り下げる。内容が変わったら新しい判断待ちを作り直し、前の内容への承認が残らないようにする */
+export async function withdrawPlanApprovals(sb: Sb, artistId: string, ref: string): Promise<{ given: boolean }> {
+  const open = (await listApprovals(sb)).filter((a) => a.kind === "plan" && a.artistId === artistId && a.ref === ref && !(a.ws && a.artist));
+  if (open.length) {
+    const { error } = await sb.from("approvals").delete().in("id", open.map((a) => a.id));
+    if (error) fail("判断待ちの取り下げ", error);
+  }
+  return { given: open.some((a) => a.ws || a.artist) };
+}
+
 /* ---------- 楽曲・案件・ナレッジ ---------- */
 
 type SongRow = Omit<Song, "projectId"> & { id: string; project_id: string | null };

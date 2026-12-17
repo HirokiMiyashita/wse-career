@@ -3,6 +3,7 @@ import { buildAgenda } from "@/lib/domain/agenda";
 import { today, ymd } from "@/lib/domain/calc";
 import { getArtistOr404 } from "@/server/queries";
 import { Note, Panel } from "@/components/app/ui";
+import { PastPlans } from "@/components/artist/plan-results";
 import { ReviewButton } from "@/components/artist/review-dialog";
 
 export default async function ArtistReviewPage({ params }: { params: Promise<{ id: string }> }) {
@@ -22,6 +23,12 @@ export default async function ArtistReviewPage({ params }: { params: Promise<{ i
             ))}
           </div>
         </Panel>
+        {artist.plan.past?.length ? (
+          <>
+            <h2 className="mb-3 mt-7 text-base font-bold">これまでのプラン</h2>
+            <PastPlans plans={artist.plan.past} />
+          </>
+        ) : null}
         <h2 className="mb-3 mt-7 text-base font-bold">これまでのレビュー</h2>
         {artist.plan.reviews.length === 0 && <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">まだ記録がありません。</div>}
         {artist.plan.reviews.map((r) => (

@@ -36,6 +36,8 @@ export interface ListenersPath {
   points: PathPoint[];
   /** 比べた相手の名前と、年ごとに比べられた人数（あとから根拠を確かめるため） */
   basis: { peers: string[]; counts: number[]; computedAt: string };
+  /** 期限の変更に合わせて引き直した（もとの案の形ではない） */
+  retimed?: boolean;
 }
 
 const monthIndex = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5)) - 1;
@@ -147,6 +149,21 @@ export function fitPath(base: PathPoint, points: PathPoint[], target: number): P
     const share = p === last ? 1 : span > 0 ? (p.value - base.value) / span : monthsBetween(base.date, p.date) / total;
     return { date: p.date, value: p === last ? target : roundPeople(base.value + (target - base.value) * share) };
   });
+}
+
+/** 期限が変わったときに、始まりの人数と最終目標はそのままで、途中の年の目標を毎年同じ割合で増える形に引き直す */
+export function retimePath(path: ListenersPath, year: number, target: number): ListenersPath {
+  const { base } = path;
+  const end = `${year}-12-31`;
+  const total = monthsBetween(base.date, end);
+  const points: PathPoint[] = [];
+  for (let y = Number(base.date.slice(0, 4)); y <= year; y++) {
+    const date = `${y}-12-31`;
+    const m = monthsBetween(base.date, date);
+    if (y === year) points.push({ date, value: target });
+    else if (m >= 2) points.push({ date, value: roundPeople(base.value > 0 && target > 0 ? base.value * (target / base.value) ** (m / total) : base.value + ((target - base.value) * m) / total) });
+  }
+  return { ...path, points, retimed: true };
 }
 
 export interface MonthTarget {

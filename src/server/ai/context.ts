@@ -6,6 +6,7 @@ import { countryShares, domesticAreas, playlistText, sharePct } from "@/lib/doma
 import { currentAudience, effectText, RELEASE_LABEL, topTracks, type Audience } from "@/lib/domain/chartmetric";
 import { monthlyTargets } from "@/lib/domain/growth";
 import { METRICS, monthly, type MetricSeries } from "@/lib/domain/metrics";
+import { renewalText, verdictText } from "@/lib/domain/plan-period";
 import { successors } from "@/lib/domain/schedule";
 import { isListenersKpi, type Approval, type Artist, type Deal, type Knowledge, type Project } from "@/lib/domain/types";
 import { listMetrics, loadTrends, type Trends } from "@/server/metrics";
@@ -78,6 +79,11 @@ function artistDetail(a: Artist, series: MetricSeries[], deals: Deal[], trends: 
       ].flatMap(([label, rows]) => (rows.length ? [`- ${label}：${rows.map((r, i) => `${i + 1}位 ${r.name} ${sharePct(r.share)}`).join("、")}（上位に入った分の中での割合、${pl.chartmetric?.regions?.date} 時点）`] : [])),
     ),
     section("載っているプレイリスト（編集部・有力なもの。この1年に載り、いまも載っている）", (pl.chartmetric?.playlists ?? []).slice(0, 10).map((p) => `- ${p.addedAt} ${playlistText(p)}`)),
+    section("プランの期限と次のプラン", [
+      ...(renewalText(pl, now) ? [`- ${renewalText(pl, now)}`] : []),
+      ...(pl.next ? [`- 次のプランの案（まだ切り替わっていない）：${pl.next.horizon}に「${pl.next.vision}」。${pl.next.steps.map((s) => `${s.label} ${s.text || "未記入"}`).join("、")}`] : []),
+    ]),
+    section("終わったプランの結果", (pl.past ?? []).slice(0, 2).map((x) => `- ${x.horizon}まで「${x.vision}」：${x.pillars.flatMap((p) => p.kpis).map(verdictText).join("、")}。できたこと：${x.review.good.join("／") || "—"}。課題：${x.review.issues.join("／") || "—"}。次に活かすこと：${x.review.next.join("／") || "—"}`)),
     section("最近のレビュー", pl.reviews.slice(0, 3).map((r) => `- ${r.date} ${r.kind}：${r.summary}。決めたこと：${r.decisions.join("、")}`)),
     section("案件", deals.slice(0, 15).map((d) => `- ${d.date}「${d.title}」${DEAL_STAGES[d.stage] ?? ""}・${d.fee}・次：${d.next}${d.sensitive ? "（本人と協議が必要）" : ""}`)),
   ]);
@@ -89,7 +95,7 @@ function projectDetail(p: Project, now: string, bm: Benchmarks, audience: Audien
   const late = p.tasks.filter((t) => isLate(t, now));
   return join([
     `# 詳しく：企画「${p.title}」（id: ${p.id}）`,
-    section("概要", [`- 段階：${PHASES[p.phase]}、期間：${p.period}、キャリアプランの step ${p.step}`, `- 目的：${p.purpose.join("、")}`, `- 位置づけ：${p.why}`]),
+    section("概要", [`- 段階：${PHASES[p.phase]}、期間：${p.period}、${p.pastPlan ? "前のプランで終わった企画" : `キャリアプランの step ${p.step}`}`, `- 目的：${p.purpose.join("、")}`, `- 位置づけ：${p.why}`]),
     section("目標", p.goals.map((g) => `- ${g.label}：いま${g.now === null ? "未入力" : `${fmt(g.now)}${g.unit}`}→目標${fmt(g.target)}${g.unit}（期限 ${g.due}、根拠 ${g.basis || "未記入"}）`)),
     m.capacity
       ? section("収支の見込み（社内の計算）", [

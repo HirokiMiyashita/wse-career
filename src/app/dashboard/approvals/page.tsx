@@ -1,4 +1,5 @@
 import { api } from "@/lib/orpc/server";
+import { NEXT_PLAN_REF } from "@/lib/domain/plan-period";
 import { today } from "@/lib/domain/calc";
 import { PageHeader } from "@/components/app/ui";
 import { ApprovalCard } from "@/components/approvals/approval-card";
@@ -13,7 +14,7 @@ export default async function ApprovalsPage() {
         {approvals.map((a) => {
           const artist = artists.find((x) => x.id === a.artistId);
           const project = a.projectId ? projects.find((x) => x.id === a.projectId) : undefined;
-          const href = a.kind === "plan" ? `/dashboard/artists/${a.artistId}` : project ? `/dashboard/projects/${project.id}/${a.ref.startsWith("CH") ? "changes" : `tasks?task=${a.ref}`}` : `/dashboard/artists/${a.artistId}/deals`;
+          const href = a.kind === "plan" ? `/dashboard/artists/${a.artistId}${a.ref === NEXT_PLAN_REF && !(a.ws && a.artist) ? "/next" : ""}` : project ? `/dashboard/projects/${project.id}/${a.ref.startsWith("CH") ? "changes" : `tasks?task=${a.ref}`}` : `/dashboard/artists/${a.artistId}/deals`;
           return (
             <ApprovalCard
               key={a.id}

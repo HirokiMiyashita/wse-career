@@ -1,6 +1,7 @@
 import { currentStep, formatNow, isLate, pillarProgress, progress } from "./calc";
 import { newPlaylists, playlistText } from "./audience";
 import { kpiUpdates } from "./chartmetric";
+import { renewalText } from "./plan-period";
 import { PHASES } from "./constants";
 import type { Approval, Artist, Project } from "./types";
 
@@ -26,6 +27,8 @@ export function buildAgenda(artist: Artist, projects: Project[], approvals: Appr
     const results = r.kpis.filter((k) => k.result !== "未入力").map((k) => `${k.label} ${k.result}・${k.verdict}`);
     items.push(`振り返り「${p.title}」：${results.join("、") || "結果は未入力"}${r.next.length ? `。次に活かすこと：${r.next.join("／")}` : ""}`);
   });
+  const renew = renewalText(pl, now);
+  if (renew) items.push(renew);
   pl.pillars.forEach((p) =>
     items.push(`柱「${p.name}」の進み具合：${Math.round(pillarProgress(p) * 100)}%（${p.kpis.map((k) => `${k.label} ${formatNow(k)}`).join("、")}）`),
   );
