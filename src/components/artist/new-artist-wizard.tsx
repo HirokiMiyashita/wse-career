@@ -38,6 +38,8 @@ interface KpiDraft {
   target: string;
   unit: string;
   note?: string;
+  /** 自動で入れた目標。target がこのままなら、人が直していないので入れ直してよい */
+  auto?: string;
 }
 interface PillarDraft {
   id: PillarKey;
@@ -237,11 +239,11 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
   function pickPath(path: ListenersPath) {
     const label = SCENARIOS.find((s) => s.key === path.scenario)?.label;
     const target = String(path.points[path.points.length - 1].value);
-    setF((x) => ({
-      ...x,
-      listenersPath: path,
-      pillars: x.pillars?.map((p) => ({ ...p, kpis: p.kpis.map((k) => (isListenersKpi(k) ? { ...k, target, note: `${label}の案：似たアーティスト${path.basis.peers.length}人の伸び方から計算` } : k)) })) ?? null,
-    }));
+    setF((x) => {
+      const withListeners = x.pillars?.map((p) => ({ ...p, kpis: p.kpis.map((k) => (isListenersKpi(k) ? { ...k, target, note: `${label}の案：似たアーティスト${path.basis.peers.length}人の伸び方から計算` } : k)) })) ?? null;
+      // ほかの目標も、空欄なら案を入れる（動員は月間リスナーの目標から計算するので、選び直したら入れ直す）
+      return { ...x, listenersPath: path, pillars: withListeners && fillTargets(withListeners, x.years).pillars };
+    });
   }
 
   /** 期間ごとに別のプランとして扱い、目指す姿・案・ステップは期間を切り替えても混ぜない */
@@ -285,14 +287,14 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
       setF((x) => (x.years === years ? { ...x, visionIdeas } : { ...x, byYears: { ...x.byYears, [years]: { ...(x.byYears[years] ?? { vision: "", steps: null }), visionIdeas } } }));
     });
 
-  function aiTargets() {
-    if (!f.pillars) return;
-    const y = f.years;
-    const pillars: PillarDraft[] = f.pillars.map((p) => ({ ...p, kpis: p.kpis.map((k) => ({ ...k })) }));
+  /** 月間リスナー以外の目標の案を、空欄（と自動で入れたまま直していない欄）に入れる */
+  function fillTargets(src: PillarDraft[], years: number): { pillars: PillarDraft[]; listenersTarget: number } {
+    const pillars: PillarDraft[] = src.map((p) => ({ ...p, kpis: p.kpis.map((k) => ({ ...k })) }));
     const fan = pillars.find((p) => p.id === "fan")?.kpis[0];
     const listenersTarget = fan ? num(fan.target) : 0;
     pillars.forEach((p) =>
       p.kpis.forEach((k) => {
+        if (isListenersKpi(k)) return;
         let t: number | null = null;
         let why = "";
         if (/動員/.test(k.label)) {
@@ -302,7 +304,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
           why = `目標の月間リスナー${fmt(listenersTarget)}人 × ライブ転換率${conv}%（社内実績${bm.convMin}〜${bm.convMax}%の中間）`;
         } else if (/EP|アルバム|作品/.test(k.label)) {
           if (k.unset) return; // いまの数が分からないと、何作目を目指すか決められない
-          t = k.now + y;
+          t = k.now + years;
           why = "年1作のペース";
         } else if (/曲数/.test(k.label)) {
           t = Math.max(k.now + 2, 6);
@@ -311,12 +313,19 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
           t = 0;
           why = "赤字にしない（続けられるか）";
         }
-        if (t !== null) {
-          if (k.target === "") k.target = String(t);
-          k.note = `案：${why}`;
-        }
+        if (t === null) return;
+        if (k.target !== "" && k.target !== k.auto) return; // 人が入れた・直した目標は変えない
+        k.target = String(t);
+        k.auto = k.target;
+        k.note = `案：${why}`;
       }),
     );
+    return { pillars, listenersTarget };
+  }
+
+  function aiTargets() {
+    if (!f.pillars) return;
+    const { pillars, listenersTarget } = fillTargets(f.pillars, f.years);
     set({ pillars });
     toast(listenersTarget ? "空欄の目標に案を入れました" : "空欄の目標に案を入れました。動員は、月間リスナーの目標を決めてからもう一度押すと入ります");
   }
@@ -687,7 +696,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
               <Button variant="outline" onClick={aiTargets}>
                 ほかの目標の案を入れる
               </Button>
-              <span className="text-xs text-muted-foreground">空欄だけ埋めます。動員は、月間リスナーの目標と社内の実績の割合から計算します</span>
+              <span className="text-xs text-muted-foreground">月間リスナーの案を選ぶと自動で入ります。空欄と、自動で入れたまま直していない欄だけを埋めます。動員は、月間リスナーの目標と社内の実績の割合から計算します</span>
             </div>
           </>
         )}
