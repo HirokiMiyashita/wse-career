@@ -108,19 +108,28 @@ export interface Proposals {
 export function propose(peers: Peer[], listeners: number, from: string, horizonYear: number): Proposals {
   const years = horizonYear - Number(from.slice(0, 4)) + 1;
   const growth = peers.map((p) => peerGrowth(p, listeners, years));
-  const byYear = Array.from({ length: years }, (_, y) => growth.flatMap((g) => g.ratios[y] ?? []));
-  const counts = byYear.map((r) => r.length);
+  // y 年後に比べる顔ぶれ：1年後は記録のある全員、2年後からは前の年と両方の記録がある人（同じ顔ぶれで前の年からの伸びを見る）
+  const cohorts = Array.from({ length: years }, (_, y) => growth.filter((g) => g.ratios[y] != null && (y === 0 || g.ratios[y - 1] != null)));
+  const counts = cohorts.map((c) => c.length);
   const short = counts.findIndex((n) => n < MIN_PEERS);
   const reliableYears = short < 0 ? years : short;
   if (listeners <= 0 || reliableYears === 0) return { peers: growth, counts, reliableYears: 0, proposals: [] };
 
   const proposals = SCENARIOS.map(({ key, q }) => {
-    // knots[y] = y 年後の倍率。比べる顔ぶれが年ごとに変わるため、前の年を下回ったら横ばいにする
+    // knots[y] = y 年後の倍率。年ごとの伸びを掛け合わせて作る。
+    // 年ごとに比べる顔ぶれが変わる（記録の短い人が抜ける）ので、y 年後の倍率をそのまま使うと前の年より下がることがある。
+    // そこで 2年目からは、同じ顔ぶれの中で「y 年後の分位点 ÷ y-1 年後の分位点」を、その1年の伸びとする
+    const yearGrowth = (y: number) => {
+      const c = cohorts[y];
+      const at = (k: number) => quantile(c.map((g) => g.ratios[k]!), q);
+      return y === 0 ? at(0) : at(y) / at(y - 1);
+    };
     const knots = [1];
     for (let y = 0; y < years; y++) {
       const prev = knots[y];
       // 比べられる人が足りない年は実績がないので、前の1年の半分の伸び率で延ばす（画面では推定と示す）
-      const next = y < reliableYears ? quantile(byYear[y], q) : prev * Math.sqrt(prev / (knots[y - 1] ?? prev));
+      const next = y < reliableYears ? prev * yearGrowth(y) : prev * Math.sqrt(prev / (knots[y - 1] ?? prev));
+      // 目標なので、前の年より下げない
       knots.push(Math.max(prev, next));
     }
     const multiple = (m: number) => {

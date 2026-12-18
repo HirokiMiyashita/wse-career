@@ -161,7 +161,21 @@ export function GrowthPicker({ chartmetricId, listeners, horizonYear, set, onSet
                   <li key={c}>{c}</li>
                 ))}
               </ul>
-              <p className="mt-2 text-xs">案を決めるのはマネージャーと本人です。上の3つから選んでください。</p>
+              {(() => {
+                const rec = r.proposals.find((p) => p.scenario === advice.scenario);
+                const label = SCENARIOS.find((s) => s.key === advice.scenario)?.label;
+                const chosen = path?.scenario === advice.scenario && path.base.value === listeners;
+                return (
+                  <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                    {rec && (
+                      <Button type="button" size="sm" disabled={chosen} onClick={() => pick(rec)}>
+                        {chosen ? `✓「${label}」を選んでいます` : `おすすめの「${label}」を選ぶ`}
+                      </Button>
+                    )}
+                    <span className="text-xs">案を決めるのはマネージャーと本人です。ほかの案にするときは、上のカードから選んでください。</span>
+                  </div>
+                );
+              })()}
             </Note>
           ) : (
             <div className="mt-3 flex flex-wrap items-center gap-2.5">
