@@ -10,7 +10,7 @@ export function TemplateActions({ id, isDefault }: { id: string; isDefault: bool
   const router = useRouter();
   const { run, pending } = useAction();
   return (
-    <span className="flex flex-wrap gap-2">
+    <span className="contents">
       <Button size="sm" variant="outline" disabled={pending} onClick={() => run(() => client.templates.duplicate({ id }), "複製しました").then((r) => r && router.push(`/dashboard/templates/${r.id}`))}>
         複製
       </Button>

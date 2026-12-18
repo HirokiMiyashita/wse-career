@@ -3,6 +3,7 @@ import { api } from "@/lib/orpc/server";
 import { getCurrentMember } from "@/server/members";
 import { Empty, PageHeader, Tag } from "@/components/app/ui";
 import { TemplateActions } from "@/components/templates/template-actions";
+import { Button } from "@/components/ui/button";
 
 export default async function TemplatesPage() {
   const [templates, me] = await Promise.all([api.templates.list(), getCurrentMember()]);
@@ -30,10 +31,10 @@ export default async function TemplatesPage() {
               <div className="mt-2 text-[11.5px] text-muted-foreground">
                 タスクの雛形 {t.tasks.length} ・ 予算の項目 {t.budget.length}
               </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Link href={`/dashboard/templates/${t.id}`} className="text-[12.5px] font-semibold text-primary">
-                  {isAdmin ? "開いて編集" : "中身を見る"}
-                </Link>
+              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/dashboard/templates/${t.id}`}>{isAdmin ? "開いて編集" : "中身を見る"}</Link>
+                </Button>
                 {isAdmin && <TemplateActions id={t.id} isDefault={t.isDefault} />}
               </div>
             </section>
