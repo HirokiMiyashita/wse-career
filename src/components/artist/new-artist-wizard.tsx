@@ -399,7 +399,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
   const card = "rounded-xl border bg-card p-5 shadow-xs";
 
   return (
-    <div className="grid items-start gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
       <aside className={cn(card, "md:sticky md:top-5")}>
         <div className="mb-2 text-xs font-semibold text-muted-foreground">キャリアプランの作成</div>
         {STEPS.map((s, i) => (

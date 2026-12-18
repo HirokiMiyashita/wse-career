@@ -150,6 +150,23 @@ export function GrowthPicker({ chartmetricId, listeners, horizonYear, set, onSet
             {r.reliableYears < r.counts.length && horizonYear > guessedFrom && `* ${guessedFrom + 1}年以降は比べられる人が${MIN_PEERS}人に満たないため、伸びを前の年の半分に抑えた推定です。`}
             人数が少ないので目安として使ってください。
           </p>
+          {(() => {
+            const used = r.peers.filter((x) => x.status === "compared");
+            return (
+              <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <div className="text-[12px] font-semibold text-slate-600">参考にしたアーティスト（{used.length}人）</div>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {used.map((x) => (
+                    <span key={x.id} className="inline-flex items-baseline gap-1 rounded-md border bg-white px-2 py-0.5 text-[12px]" title={`${STATUS[x.status](x)}。いまの月間リスナー ${x.latest === null ? "—" : `${fmt(x.latest)}人`}`}>
+                      <b className="font-semibold">{x.name}</b>
+                      <span className="tabular-nums text-slate-500">{x.ratios[0] != null ? `1年後×${x.ratios[0].toFixed(2)}` : "1年未満"}</span>
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-1.5 text-[11.5px] text-slate-500">いまの本人と同じ月間リスナーを通ったことがある人だけを使っています。外したい人は下の「比べた相手を見る・外す」から外せます。</div>
+              </div>
+            );
+          })()}
           {advice ? (
             <Note tone="primary" className="mt-3">
               <b>AIのおすすめ：{SCENARIOS.find((s) => s.key === advice.scenario)?.label}</b>
