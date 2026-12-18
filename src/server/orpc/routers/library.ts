@@ -2,8 +2,8 @@ import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, today } from "@/lib/domain/calc";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getBenchmarks, getDeal, insertApproval, listDeals, listKnowledge, listSongs, newId, removeSong, saveBenchmarks, saveDeal, saveSong } from "@/server/repo";
-import { authedProcedure } from "../base";
+import { getBenchmarks, getDeal, getScopeTemplate, saveScopeTemplate, insertApproval, listDeals, listKnowledge, listSongs, newId, removeSong, saveBenchmarks, saveDeal, saveSong } from "@/server/repo";
+import { authedProcedure, employeeProcedure } from "../base";
 
 const rights = z.enum(["ok", "ng", "na"]);
 const songSchema = z.object({
@@ -81,6 +81,26 @@ export const libraryRouter = {
     .handler(async ({ input, context }) => {
       await requireAdmin(context.supabase, context.user.id);
       await saveBenchmarks(context.supabase, input);
+      return { ok: true };
+    }),
+
+  /** 業務範囲のひな形（新しいアーティストの初期値） */
+  scopeTemplate: employeeProcedure.handler(({ context }) => getScopeTemplate(context.supabase)),
+
+  /** 業務範囲のひな形を上書きする（管理者のみ） */
+  saveScopeTemplate: authedProcedure
+    .input(
+      z.object({
+        items: z
+          .array(z.object({ name: z.string().trim().min(1, "項目名が空の行があります").max(60), level: z.enum(["提供", "個別協議", "担当外"]) }))
+          .min(1, "項目を1つ以上入れてください")
+          .max(100)
+          .refine((xs) => new Set(xs.map((x) => x.name)).size === xs.length, "同じ名前の項目があります"),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      await requireAdmin(context.supabase, context.user.id);
+      await saveScopeTemplate(context.supabase, input.items);
       return { ok: true };
     }),
 };

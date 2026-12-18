@@ -3,7 +3,7 @@ import { ORPCError } from "@orpc/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Approval, Artist, Deal, Knowledge, Project, Song } from "@/lib/domain/types";
 import { STANDARD_TEMPLATE, type PlanTemplate } from "@/lib/domain/template";
-import { DEFAULT_BENCHMARKS, type Benchmarks } from "@/lib/domain/constants";
+import { DEFAULT_BENCHMARKS, type Benchmarks, defaultScopeItems, type ScopeItem } from "@/lib/domain/constants";
 
 /**
  * 業務データの読み書き（Supabase）。テーブルは supabase/migrations/20261123100000_business_data.sql。
@@ -263,6 +263,19 @@ export async function getBenchmarks(sb: Sb): Promise<Benchmarks> {
 export async function saveBenchmarks(sb: Sb, bm: Benchmarks) {
   const { error } = await sb.from("app_settings").upsert({ key: "benchmarks", value: bm, updated_at: new Date().toISOString() });
   if (error) fail("社内の目安の保存", error);
+}
+
+/** 業務範囲のひな形。管理者が保存したものがあればそれ、なければ最初のひな形 */
+export async function getScopeTemplate(sb: Sb): Promise<{ items: ScopeItem[]; updatedAt: string | null }> {
+  const { data } = await sb.from("app_settings").select("value, updated_at").eq("key", "scope").maybeSingle();
+  const items = (data?.value as { items?: ScopeItem[] } | null)?.items;
+  return items?.length ? { items, updatedAt: data?.updated_at ?? null } : { items: defaultScopeItems(), updatedAt: null };
+}
+
+/** 業務範囲のひな形を上書きする。すでに登録済みのアーティストの業務範囲は変えない */
+export async function saveScopeTemplate(sb: Sb, items: ScopeItem[]) {
+  const { error } = await sb.from("app_settings").upsert({ key: "scope", value: { items }, updated_at: new Date().toISOString() });
+  if (error) fail("業務範囲のひな形の保存", error);
 }
 
 export async function listKnowledge(sb: Sb): Promise<Knowledge[]> {

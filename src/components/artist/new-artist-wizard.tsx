@@ -1,10 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
 import { addDays, fmt, formatKpi, formatNow, today } from "@/lib/domain/calc";
-import { DEFAULT_BENCHMARKS, type Benchmarks, CONDITIONAL_SCOPE, OUT_OF_SCOPE, WS_CORE, defaultScope } from "@/lib/domain/constants";
+import { DEFAULT_BENCHMARKS, type Benchmarks, SCOPE_LEVELS, type ScopeItem, defaultScopeItems, scopeFromItems } from "@/lib/domain/constants";
 import { SCENARIOS, type ListenersPath } from "@/lib/domain/growth";
 import { isListenersKpi, type PillarKey, type ScopeLevel } from "@/lib/domain/types";
 import { Note, Pill } from "@/components/app/ui";
@@ -75,11 +76,11 @@ interface Form {
   reviewDate: string;
 }
 
-const initial = (): Form => ({
+const initial = (scopeItems: ScopeItem[]): Form => ({
   name: "",
   role: "",
   base: "",
-  scope: defaultScope(),
+  scope: scopeFromItems(scopeItems),
   now: { listeners: "", live: "", works: "", releases: "", money: "" },
   chartmetric: null,
   peerSet: null,
@@ -137,10 +138,10 @@ function stepsTemplate(f: Form): StepDraft[] {
   return labels.map((label, i) => ({ label, text: "", focus: i === 0 ? ["work", "live"] : i === labels.length - 1 ? ["live", "base"] : ["fan", "live"] }));
 }
 
-export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }) {
+export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultScopeItems() }: { bm?: Benchmarks; scopeItems?: ScopeItem[] }) {
   const router = useRouter();
   const toast = useToast();
-  const [f, setF] = useState<Form>(initial);
+  const [f, setF] = useState<Form>(() => initial(scopeItems));
   const [step, setStep] = useState(0);
   const [error, setError] = useState<{ field: string; msg: string } | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
@@ -457,7 +458,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
             <section className="mt-4 rounded-xl border bg-card shadow-xs">
               <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5">
                 <h3 className="text-[15px] font-bold">
-                  WSの業務範囲<span className="ml-2 text-xs font-normal text-muted-foreground">WSの標準の範囲をひな形として入れています</span>
+                  WSの業務範囲<span className="ml-2 text-xs font-normal text-muted-foreground">「業務範囲」のひな形を入れています</span>
                 </h3>
                 <Button variant="outline" size="sm" onClick={() => setScopeOpen(!scopeOpen)}>
                   {scopeOpen ? "閉じる" : "項目ごとに変更する"}
@@ -486,17 +487,17 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
               ) : (
                 <div>
                   {[
-                    { title: "標準で提供する業務", items: WS_CORE.flatMap((c) => c.items) },
-                    { title: "状況に応じて個別に協議する業務", items: CONDITIONAL_SCOPE },
-                    { title: "原則担当しない業務", items: OUT_OF_SCOPE },
-                  ].map((g) => (
+                    { title: "標準で提供する業務", level: "提供" },
+                    { title: "状況に応じて個別に協議する業務", level: "個別協議" },
+                    { title: "原則担当しない業務", level: "担当外" },
+                  ].map((g) => ({ ...g, items: scopeItems.filter((i) => i.level === g.level).map((i) => i.name) })).filter((g) => g.items.length > 0).map((g) => (
                     <div key={g.title}>
                       <div className="bg-slate-50 px-5 py-2 text-[12.5px] font-bold">{g.title}</div>
                       {g.items.map((item) => (
                         <div key={item} className="flex items-center gap-3 border-b border-slate-100 px-5 py-2">
                           <span className="flex-1 text-[13px]">{item}</span>
                           <div className="inline-flex rounded-lg border bg-muted p-0.5">
-                            {(["提供", "個別協議", "担当外"] as ScopeLevel[]).map((v) => (
+                            {SCOPE_LEVELS.map((v) => (
                               <button
                                 key={v}
                                 onClick={() => set({ scope: { ...f.scope, [item]: v } })}
@@ -512,7 +513,13 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS }: { bm?: Benchmarks }
                   ))}
                 </div>
               )}
-              <div className="px-5 py-3 text-xs text-muted-foreground">契約に合わせて変更してください。ここでの設定は、タスクの担当を決めるときの注意表示に使われます。</div>
+              <div className="px-5 py-3 text-xs text-muted-foreground">
+                契約に合わせて変更してください。ここでの設定は、タスクの担当を決めるときの注意表示に使われます。ここで変えた内容はこのアーティストだけに入ります。ひな形そのものは
+                <Link href="/dashboard/scope" className="mx-0.5 text-primary underline">
+                  業務範囲
+                </Link>
+                の画面で変えられます（管理者）。
+              </div>
             </section>
           </>
         )}

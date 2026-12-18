@@ -72,6 +72,20 @@ export const OUT_OF_SCOPE = [
   "日常の移動・宿泊・生活サポート",
   "ファンクラブ・コミュニティ運営",
 ];
+/** 業務範囲のひな形の1項目（並び順を持つため配列で持つ） */
+export interface ScopeItem {
+  name: string;
+  level: ScopeLevel;
+}
+export const SCOPE_LEVELS: ScopeLevel[] = ["提供", "個別協議", "担当外"];
+
+/** 最初のひな形（管理者が「業務範囲」画面で保存するまではこれを使う） */
+export function defaultScopeItems(): ScopeItem[] {
+  return Object.entries(defaultScope()).map(([name, level]) => ({ name, level }));
+}
+
+export const scopeFromItems = (items: ScopeItem[]): Record<string, ScopeLevel> => Object.fromEntries(items.map((i) => [i.name, i.level]));
+
 export function defaultScope(): Record<string, ScopeLevel> {
   const scope: Record<string, ScopeLevel> = {};
   WS_CORE.forEach((c) => c.items.forEach((i) => (scope[i] = "提供")));
