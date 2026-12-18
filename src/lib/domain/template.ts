@@ -98,7 +98,14 @@ export interface PlanTemplate {
   isDefault: boolean;
   tasks: TemplateTask[];
   budget: TemplateBudget[];
+  /** ガントチャートの行ごとの色（#RRGGBB）。入っていない行は色なし */
+  colors: LaneColors;
 }
+
+export type LaneColors = Partial<Record<WorkstreamKey, string>>;
+
+/** 行の色の候補（ステータスの色と区別しやすい、落ち着いた色） */
+export const LANE_PALETTE = ["#6366f1", "#0ea5e9", "#14b8a6", "#84cc16", "#f59e0b", "#f97316", "#ec4899", "#a855f7", "#64748b"];
 
 const T = (x: Omit<TemplateTask, "deps"> & { deps?: string[] }): TemplateTask => ({ deps: [], ...x });
 
@@ -106,6 +113,7 @@ const T = (x: Omit<TemplateTask, "deps"> & { deps?: string[] }): TemplateTask =>
 export const STANDARD_TEMPLATE: Omit<PlanTemplate, "id" | "isDefault"> = {
   name: "標準（作品＋ライブ）",
   description: "アルバム・EP・シングルとワンマン・企画ライブの標準の流れ。企画の種類に応じてタスクを出し分けます。",
+  colors: {},
   tasks: [
     // 企画
     T({ key: "purpose", ws: "plan", title: "企画の目的・ターゲット最終確認", when: "always", start: { anchor: "start", offset: 0 }, due: { anchor: "start", offset: 7 }, exec: "joint", approver: "joint", trigger: "案の採用", doneWhen: "企画メモを合意", affects: "全工程", onChange: "方針変更は共同判断" }),

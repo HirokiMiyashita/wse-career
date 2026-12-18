@@ -320,6 +320,8 @@ export interface Project {
   budget: BudgetLine[];
   changes: Change[];
   planSource: string | null;
+  /** 計画を作ったテンプレート（ガントチャートの行の色に使う）。標準テンプレートや古い企画では無い */
+  templateId?: string;
   /** キャリアプランのどのステップの企画か */
   step: number;
   /** 前のプランで終わった企画の、そのプランの id（step はそのプランのステップ） */

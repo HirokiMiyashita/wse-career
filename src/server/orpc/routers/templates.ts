@@ -27,6 +27,8 @@ const taskSchema = z.object({
   fixed: z.boolean().optional(),
   goal: z.enum(["listeners", "live", "money"]).optional(),
 });
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "色は #RRGGBB で指定してください");
+const colorsSchema = z.object({ plan: hexColor, audio: hexColor, visual: hexColor, dist: hexColor, promo: hexColor, live: hexColor }).partial();
 const budgetSchema = z.object({
   key: z.string().min(1),
   category: z.string().min(1, "費目を入れてください"),
@@ -48,12 +50,12 @@ export const templatesRouter = {
   get: authedProcedure.input(z.object({ id: z.string() })).handler(({ input, context }) => getTemplate(context.supabase, input.id)),
 
   save: authedProcedure
-    .input(z.object({ id: z.string().optional(), name: z.string().min(1, "名前を入れてください"), description: z.string(), tasks: z.array(taskSchema), budget: z.array(budgetSchema) }))
+    .input(z.object({ id: z.string().optional(), name: z.string().min(1, "名前を入れてください"), description: z.string(), tasks: z.array(taskSchema), budget: z.array(budgetSchema), colors: colorsSchema.default({}) }))
     .handler(async ({ input, context }) => {
       await requireAdmin(context);
       const keys = new Set(input.tasks.map((t) => t.key));
       if (keys.size !== input.tasks.length) throw new ORPCError("BAD_REQUEST", { message: "タスクのキーが重複しています" });
-      const row = { name: input.name, description: input.description, tasks: input.tasks.map((t) => ({ ...t, deps: t.deps.filter((d) => keys.has(d) && d !== t.key) })), budget: input.budget, updated_at: new Date().toISOString() };
+      const row = { name: input.name, description: input.description, tasks: input.tasks.map((t) => ({ ...t, deps: t.deps.filter((d) => keys.has(d) && d !== t.key) })), budget: input.budget, colors: input.colors, updated_at: new Date().toISOString() };
       if (input.id) {
         const { error } = await context.supabase.from("plan_templates").update(row).eq("id", input.id);
         if (error) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `保存できませんでした：${error.message}` });
@@ -70,7 +72,7 @@ export const templatesRouter = {
     const t = await getTemplate(context.supabase, input.id === "standard" ? null : input.id);
     const { data, error } = await context.supabase
       .from("plan_templates")
-      .insert({ name: `${t.name}のコピー`, description: t.description, tasks: t.tasks, budget: t.budget, created_by: context.user.id })
+      .insert({ name: `${t.name}のコピー`, description: t.description, tasks: t.tasks, budget: t.budget, colors: t.colors, created_by: context.user.id })
       .select("id")
       .single();
     if (error) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `複製できませんでした：${error.message}` });

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { client } from "@/lib/orpc/client";
 import { addDays, md } from "@/lib/domain/calc";
 import { assessSchedule, findMilestone, isFixedMilestone, shiftTask, successors } from "@/lib/domain/schedule";
+import type { LaneColors } from "@/lib/domain/template";
 import type { Project, SchedulePatch } from "@/lib/domain/types";
 import { Modal } from "@/components/app/overlay";
 import { Note } from "@/components/app/ui";
@@ -20,7 +21,7 @@ import { TaskSheet, type Assignee } from "./task-board";
  *   - 棒・主な予定をドラッグすると日程を動かせる（離すと、後ろにつながるタスクを一緒にずらすか選ぶ）
  *   - 主な予定をクリックすると「固定」を切り替えられる
  */
-export function ScheduleView({ project, artistName, assignees, now, initialTask }: { project: Project; artistName: string; assignees: Assignee[]; now: string; initialTask: string | null }) {
+export function ScheduleView({ project, artistName, assignees, now, initialTask, colors }: { project: Project; artistName: string; assignees: Assignee[]; now: string; initialTask: string | null; colors?: LaneColors }) {
   const router = useRouter();
   const pathname = usePathname();
   const [openId, setOpenId] = useState<string | null>(initialTask);
@@ -40,7 +41,7 @@ export function ScheduleView({ project, artistName, assignees, now, initialTask 
       </Note>
       {/* 右ペインを開いている間は、ガントがペインの下に隠れないよう幅を詰める */}
       <div className={cn("transition-[padding] duration-200", task && "lg:pr-[496px]")}>
-        <Gantt project={project} now={now} onOpenTask={open} selectedId={openId} onMove={setMove} onMilestoneClick={setMilestone} />
+        <Gantt project={project} now={now} colors={colors} onOpenTask={open} selectedId={openId} onMove={setMove} onMilestoneClick={setMilestone} />
       </div>
       <TaskSheet project={project} artistName={artistName} assignees={assignees} now={now} task={task} onOpen={open} modal={false} />
       {move && <MoveDialog key={`${move.kind}${move.id}${move.days}${move.mode}`} project={project} req={move} onClose={() => setMove(null)} />}

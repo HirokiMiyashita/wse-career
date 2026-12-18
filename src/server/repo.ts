@@ -305,9 +305,10 @@ interface TemplateRow {
   is_default: boolean;
   tasks: PlanTemplate["tasks"];
   budget: PlanTemplate["budget"];
+  colors: PlanTemplate["colors"] | null;
 }
-const toTemplate = (r: TemplateRow): PlanTemplate => ({ id: r.id, name: r.name, description: r.description, isDefault: r.is_default, tasks: r.tasks, budget: r.budget });
-const TEMPLATE_COLUMNS = "id, name, description, is_default, tasks, budget";
+const toTemplate = (r: TemplateRow): PlanTemplate => ({ id: r.id, name: r.name, description: r.description, isDefault: r.is_default, tasks: r.tasks, budget: r.budget, colors: r.colors ?? {} });
+const TEMPLATE_COLUMNS = "id, name, description, is_default, tasks, budget, colors";
 
 export async function listTemplates(sb: Sb): Promise<PlanTemplate[]> {
   const { data, error } = await sb.from("plan_templates").select(TEMPLATE_COLUMNS).order("is_default", { ascending: false }).order("created_at");
@@ -324,4 +325,13 @@ export async function getTemplate(sb: Sb, id?: string | null): Promise<PlanTempl
   if (data) return toTemplate(data as TemplateRow);
   if (id) throw new ORPCError("NOT_FOUND", { message: "テンプレートが見つかりません" });
   return { id: "standard", isDefault: true, ...STANDARD_TEMPLATE };
+}
+
+/** 企画のガントチャートの行の色：作ったときのテンプレート（消されていれば既定のテンプレート）の色 */
+export async function laneColorsFor(sb: Sb, templateId?: string | null): Promise<PlanTemplate["colors"]> {
+  if (templateId) {
+    const { data } = await sb.from("plan_templates").select("colors").eq("id", templateId).maybeSingle();
+    if (data) return (data.colors as PlanTemplate["colors"] | null) ?? {};
+  }
+  return (await getTemplate(sb)).colors;
 }

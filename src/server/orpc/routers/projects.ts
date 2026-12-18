@@ -443,6 +443,8 @@ export const projectsRouter = {
         p.tasks = g.tasks;
         p.milestones = g.milestones;
         p.budget = g.budget;
+        if (tpl.id !== "standard") p.templateId = tpl.id;
+        else delete p.templateId;
         p.planSource = input.source === "template" ? `テンプレート「${tpl.name}」から作成（共同承認前の下書き）` : `AI案${o.key}「${o.title}」を採用・テンプレート「${tpl.name}」（共同承認前の下書き）`;
         p.period = `${now.slice(0, 7).replace("-", "/")} – ${addDays(end, 28).slice(0, 7).replace("-", "/")}（予定）`;
         p.model.capacity = o.capacity;

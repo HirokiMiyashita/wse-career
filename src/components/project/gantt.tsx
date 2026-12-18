@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { addDays, diffDays, isLate, md, parseDate, toISO } from "@/lib/domain/calc";
 import { WORKSTREAMS } from "@/lib/domain/constants";
+import type { LaneColors } from "@/lib/domain/template";
 import type { Project, Task } from "@/lib/domain/types";
 import { isFixedMilestone, milestoneId, shiftTask } from "@/lib/domain/schedule";
 import { cn } from "@/lib/utils";
@@ -15,6 +16,9 @@ const BAR: Record<Task["status"], string> = {
   完了: "bg-emerald-50 border-l-emerald-600",
   保留: "bg-[repeating-linear-gradient(135deg,#f1f5f9_0_5px,#fff_5px_10px)] border-l-slate-400",
 };
+/** 行の色で塗る棒の地の色（白に混ぜて薄くする。文字は黒のまま読める濃さ） */
+export const laneTint = (color: string) => `color-mix(in srgb, ${color} 24%, white)`;
+
 /** 1行に重ならないように詰める */
 function pack(rows: [number, number][][], a: number, b: number) {
   let r = rows.findIndex((row) => row.every(([s, e]) => b <= s || a >= e));
@@ -45,8 +49,11 @@ export function Gantt({
   selectedId,
   onMove,
   onMilestoneClick,
+  colors = {},
 }: {
   project: Project;
+  /** 行（企画・音源など）ごとの色。計画テンプレートで設定する */
+  colors?: LaneColors;
   now: string;
   onOpenTask?: (id: string) => void;
   selectedId?: string | null;
@@ -191,7 +198,7 @@ export function Gantt({
           </div>
           {lanes.map(({ w, bars, rowCount }) => (
             <div key={w.key} className="grid grid-cols-[150px_1fr] border-b border-slate-100 last:border-b-0" style={{ minHeight: rowCount * 28 + 16 }}>
-              <div className="border-r border-slate-100 px-3.5 py-2.5 text-[13px] font-bold">
+              <div className="border-r border-slate-100 px-3.5 py-2.5 text-[13px] font-bold" style={colors[w.key] ? { boxShadow: `inset 4px 0 0 ${colors[w.key]}` } : undefined}>
                 {w.name}
                 <span className="mt-0.5 block text-[11px] font-normal leading-snug text-muted-foreground">{w.role}</span>
               </div>
@@ -236,7 +243,7 @@ export function Gantt({
                           active && "z-[5] cursor-grabbing ring-2 ring-primary",
                           t.fixed && "border-l-slate-800",
                         )}
-                        style={{ left: `${x}%`, width: `${width}%`, top }}
+                        style={{ left: `${x}%`, width: `${width}%`, top, ...(colors[w.key] && t.status !== "保留" ? { background: laneTint(colors[w.key]!) } : {}) }}
                       >
                         {inside ? t.title : ""}
                         {onMove && !t.fixed && (
@@ -277,6 +284,7 @@ export function Gantt({
         </div>
       </div>
       <div className="mt-2.5 flex flex-wrap gap-3.5 text-xs text-slate-500">
+        {Object.keys(colors).length > 0 && <span>棒の左端の色＝状態</span>}
         {(
           [
             ["未着手", "bg-slate-100 border-l-slate-400"],

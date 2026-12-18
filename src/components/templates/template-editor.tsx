@@ -6,7 +6,7 @@ import { client } from "@/lib/orpc/client";
 import { yen } from "@/lib/domain/calc";
 import { LEVERS, PEOPLE, WORKSTREAMS, personName } from "@/lib/domain/constants";
 import { buildOptions, generatePlan, type OptionKey } from "@/lib/domain/plan-generator";
-import { ANCHORS, BUDGET_PER, CONDITIONS, MILESTONE_REFS, type Anchor, type PlanTemplate, type TemplateBudget, type TemplateTask } from "@/lib/domain/template";
+import { ANCHORS, BUDGET_PER, CONDITIONS, LANE_PALETTE, MILESTONE_REFS, type Anchor, type LaneColors, type PlanTemplate, type TemplateBudget, type TemplateTask } from "@/lib/domain/template";
 import type { Artist, Lever, Project, WorkstreamKey } from "@/lib/domain/types";
 import { Note } from "@/components/app/ui";
 import { useAction } from "@/components/app/use-action";
@@ -64,6 +64,7 @@ export function TemplateEditor({ template, canEdit, now }: { template: PlanTempl
   const [description, setDescription] = useState(template.description);
   const [tasks, setTasks] = useState<TemplateTask[]>(template.tasks);
   const [budget, setBudget] = useState<TemplateBudget[]>(template.budget);
+  const [colors, setColors] = useState<LaneColors>(template.colors ?? {});
   const [open, setOpen] = useState<string | null>(null);
   const [sample, setSample] = useState(0);
   const [option, setOption] = useState<OptionKey>("A");
@@ -108,7 +109,7 @@ export function TemplateEditor({ template, canEdit, now }: { template: PlanTempl
   }, [tasks, budget, sample, option, now]);
 
   function save() {
-    run(() => client.templates.save({ id: builtIn ? undefined : template.id, name, description, tasks, budget }), "テンプレートを保存しました").then((r) => {
+    run(() => client.templates.save({ id: builtIn ? undefined : template.id, name, description, tasks, budget, colors }), "テンプレートを保存しました").then((r) => {
       if (!r) return;
       setDirty(false);
       if (builtIn) router.push(`/dashboard/templates/${r.id}`);
@@ -155,6 +156,55 @@ export function TemplateEditor({ template, canEdit, now }: { template: PlanTempl
         </div>
       </section>
 
+      {/* 行の色 */}
+      <section className="rounded-xl border bg-card p-5 shadow-xs">
+        <b>行の色</b>
+        <span className="ml-2 text-[12px] text-muted-foreground">ガントチャートの行（企画・音源など）の棒の色です。このテンプレートから作った企画に使われます（テンプレートを使っていない企画は既定のテンプレートの色）。遅れは赤い枠で出るので、赤に近い色は避けると見分けやすくなります</span>
+        <div className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2.5 md:grid-cols-2">
+          {WORKSTREAMS.map((w) => (
+            <div key={w.key} className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="w-20 shrink-0 text-[13px] font-semibold">{w.name}</span>
+              <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={`${w.name}の色`}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!colors[w.key]}
+                  aria-label="色なし"
+                  title="色なし"
+                  disabled={!canEdit}
+                  onClick={() => {
+                    const next = { ...colors };
+                    delete next[w.key];
+                    setColors(next);
+                    setDirty(true);
+                  }}
+                  className={cn("size-6 rounded-full border bg-slate-100 text-[10px] text-slate-400", !colors[w.key] && "ring-2 ring-slate-800 ring-offset-1")}
+                >
+                  ✕
+                </button>
+                {LANE_PALETTE.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    role="radio"
+                    aria-checked={colors[w.key] === c}
+                    aria-label={c}
+                    title={c}
+                    disabled={!canEdit}
+                    onClick={() => (setColors({ ...colors, [w.key]: c }), setDirty(true))}
+                    className={cn("size-6 rounded-full border border-white", colors[w.key] === c && "ring-2 ring-slate-800 ring-offset-1")}
+                    style={{ background: c }}
+                  />
+                ))}
+                <label className={cn("relative size-6 cursor-pointer overflow-hidden rounded-full border bg-[conic-gradient(red,yellow,lime,cyan,blue,magenta,red)]", colors[w.key] && !LANE_PALETTE.includes(colors[w.key]!) && "ring-2 ring-slate-800 ring-offset-1", !canEdit && "pointer-events-none opacity-50")} title="ほかの色">
+                  <input type="color" className="absolute inset-0 cursor-pointer opacity-0" disabled={!canEdit} value={colors[w.key] ?? "#6366f1"} onChange={(e) => (setColors({ ...colors, [w.key]: e.target.value }), setDirty(true))} aria-label={`${w.name}のほかの色`} />
+                </label>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* 例の計画と検証 */}
       <section className="rounded-xl border bg-card p-5 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
@@ -191,7 +241,7 @@ export function TemplateEditor({ template, canEdit, now }: { template: PlanTempl
             <>全{SAMPLES.length * 3}パターン（企画の種類×案A/B/C）で、期限が開始より前のタスク・予定に間に合わないタスクはありません</>
           )}
         </div>
-        <div className="mt-3">{preview.project.tasks.length ? <Gantt project={preview.project} now={now} /> : <div className="text-sm text-muted-foreground">この種類ではタスクが作られません</div>}</div>
+        <div className="mt-3">{preview.project.tasks.length ? <Gantt project={preview.project} now={now} colors={colors} /> : <div className="text-sm text-muted-foreground">この種類ではタスクが作られません</div>}</div>
       </section>
 
       {/* タスクの雛形 */}
