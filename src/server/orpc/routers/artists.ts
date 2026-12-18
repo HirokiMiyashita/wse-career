@@ -12,7 +12,8 @@ import { getArtist, insertApproval, insertArtist, insertProject, listArtists, li
 import { adviseGrowth, designPortfolio, draftSteps, draftVisions, readInterview } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, loadTrends, syncMetrics } from "@/server/metrics";
-import { authedProcedure, employeeProcedure } from "../base";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { adminProcedure, authedProcedure, employeeProcedure } from "../base";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const scopeLevel = z.enum(["提供", "個別協議", "担当外"]);
@@ -283,6 +284,47 @@ export const artistsRouter = {
         return { ok: true };
       }),
     ),
+
+  /** 削除すると一緒に消えるものの件数（確認の画面に出す） */
+  removalImpact: adminProcedure.input(z.object({ artistId: z.string() })).handler(async ({ input, context }) => {
+    const sb = context.supabase;
+    const count = async (table: string) => {
+      const { count: n, error } = await sb.from(table).select("*", { count: "exact", head: true }).eq("artist_id", input.artistId);
+      if (error) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `件数を数えられませんでした：${error.message}` });
+      return n ?? 0;
+    };
+    const [projects, approvals, songs, deals, knowledge, members, invitations] = await Promise.all(
+      ["projects", "approvals", "songs", "deals", "knowledge", "members", "invitations"].map(count),
+    );
+    return { projects, approvals, songs, deals, knowledge, members, invitations };
+  }),
+
+  /**
+   * アーティストを削除する（管理者のみ・取り消せない）。確認のため名前を入れてもらう。
+   * 企画・判断待ち・楽曲・案件・ナレッジ・本人用のURL・数字の推移・本人のメンバー情報と招待は、DB の on delete cascade で消える。
+   * 本人のログインアカウントは DB の外（auth）なので、ここで消す。
+   */
+  remove: adminProcedure.input(z.object({ artistId: z.string(), confirmName: z.string() })).handler(async ({ input, context }) => {
+    const sb = context.supabase;
+    const artist = await getArtist(sb, input.artistId);
+    if (input.confirmName.trim() !== artist.name.trim()) throw new ORPCError("BAD_REQUEST", { message: "確認のために入れた名前が一致しません" });
+    const admin = createAdminClient();
+    // アカウントの ID は、アーティストを消すと members ごと消えるので先に控える
+    const { data: accounts, error: listErr } = await admin.from("members").select("id").eq("artist_id", artist.id);
+    if (listErr) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `本人のアカウントを確認できませんでした：${listErr.message}` });
+    const { data: gone, error } = await sb.from("artists").delete().eq("id", artist.id).select("id");
+    if (error) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: `削除できませんでした：${error.message}` });
+    if (!gone?.length) throw new ORPCError("FORBIDDEN", { message: "削除できませんでした（権限がないか、すでに削除されています）" });
+    const failed: string[] = [];
+    for (const { id } of accounts ?? []) {
+      const { error: e } = await admin.auth.admin.deleteUser(id);
+      if (e && e.status !== 404) {
+        console.error("本人のアカウントを削除できませんでした", id, e);
+        failed.push(id);
+      }
+    }
+    return { name: artist.name, accounts: (accounts ?? []).length - failed.length, failedAccounts: failed.length };
+  }),
 
   /** Chartmetric のアーティストを名前で探す（候補を返すだけ） */
   searchChartmetric: employeeProcedure.input(z.object({ q: z.string().trim().min(1) })).handler(({ input }) => searchChartmetricArtists(input.q)),

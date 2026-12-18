@@ -1,6 +1,8 @@
 import { api } from "@/lib/orpc/server";
 import { diffDays, md, today } from "@/lib/domain/calc";
 import { getArtistOr404 } from "@/server/queries";
+import { getCurrentMember } from "@/server/members";
+import { DeleteArtistButton } from "@/components/artist/delete-artist-button";
 import { AiButton } from "@/components/app/ai-button";
 import { TabsNav } from "@/components/app/tabs-nav";
 import { ArtistAvatar, PageHeader } from "@/components/app/ui";
@@ -8,7 +10,7 @@ import { NewProjectButton } from "@/components/project/new-project-dialog";
 
 export default async function ArtistLayout({ children, params }: { children: React.ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [artist, artists] = await Promise.all([getArtistOr404(id), api.artists.list()]);
+  const [artist, artists, me] = await Promise.all([getArtistOr404(id), api.artists.list(), getCurrentMember()]);
   const base = `/dashboard/artists/${id}`;
   const rv = diffDays(today(), artist.plan.nextReview);
   return (
@@ -21,6 +23,7 @@ export default async function ArtistLayout({ children, params }: { children: Rea
           <>
             <AiButton />
             <NewProjectButton artists={artists} artistId={id} label="＋ 企画を追加" />
+            {me?.is_admin && me.status !== "disabled" && <DeleteArtistButton artistId={id} name={artist.name} />}
           </>
         }
       />

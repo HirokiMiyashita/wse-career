@@ -25,3 +25,12 @@ export const employeeProcedure = authedProcedure.use(async ({ context, next }) =
   }
   return next();
 });
+
+/** 管理者だけが使えるプロシージャ（アーティストの削除など、取り消せない操作に使う） */
+export const adminProcedure = authedProcedure.use(async ({ context, next }) => {
+  const { data } = await context.supabase.from("members").select("kind, status, is_admin").eq("id", context.user.id).maybeSingle();
+  if (data?.kind !== "employee" || !data.is_admin || data.status === "disabled") {
+    throw new ORPCError("FORBIDDEN", { message: "この操作は管理者だけが使えます" });
+  }
+  return next();
+});

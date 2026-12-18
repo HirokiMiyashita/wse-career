@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { SUPABASE_URL } from "./env";
 
 /**
- * 管理用クライアント（RLS を通らない）。招待メールの送信・招待の取り消しだけに使う。
+ * 管理用クライアント（RLS を通らない）。招待メールの送信・招待の取り消し・本人の承認の記録・アーティスト削除時のアカウント削除に使う。
  * SUPABASE_SECRET_KEY は Supabase の Secret key（旧 service_role key）。ブラウザに出さないこと。
  */
 export function createAdminClient() {
