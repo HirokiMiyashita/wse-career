@@ -152,7 +152,7 @@ export default async function ProjectReviewPage({ params }: { params: Promise<{ 
               <div key={x}>・{x}</div>
             ))}
           </div>
-          <div className="mt-2 text-xs text-muted-foreground">ナレッジに登録済み。AIの提案と計画チェックで使われます。</div>
+          <div className="mt-2 text-xs text-muted-foreground">ナレッジに登録済み。「AIに相談」と「AIの進め方の案」で参考にされます。</div>
         </section>
       </div>
     </div>
