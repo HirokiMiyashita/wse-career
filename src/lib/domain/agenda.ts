@@ -1,6 +1,7 @@
 import { currentStep, formatNow, isLate, pillarProgress, progress } from "./calc";
 import { newPlaylists, playlistText } from "./audience";
 import { kpiUpdates } from "./chartmetric";
+import { moneyUpdates } from "./money";
 import { renewalText } from "./plan-period";
 import { stepEndMonths, stepGoalStatus, stepGoalStatusText } from "./step-goals";
 import { PHASES } from "./constants";
@@ -43,6 +44,8 @@ export function buildAgenda(artist: Artist, projects: Project[], approvals: Appr
   }
   const updates = kpiUpdates(pl);
   if (updates.length) items.push(`Chartmetric の値と違う指標：${updates.map((u) => `${u.label} ${u.from} → ${u.to}`).join("、")}`);
+  const money = moneyUpdates(artist.id, pl, projects, now)[0];
+  if (money) items.push(`企画の収支から見た${money.label}：直近1年の合計 ${money.to}（柱の「いま」は ${money.from}）。反映するかを決める`);
   const fresh = newPlaylists(pl, now);
   if (fresh.length) items.push(`新しく載ったプレイリスト：${fresh.slice(0, PLAYLISTS_SHOWN).map((p) => playlistText(p)).join("、")}${fresh.length > PLAYLISTS_SHOWN ? ` ほか${fresh.length - PLAYLISTS_SHOWN}件` : ""}`);
   const cur = currentStep(pl.steps, now);

@@ -68,6 +68,10 @@ export interface KpiUpdate {
   date: string;
   /** いまの値より減る */
   down: boolean;
+  /** 値の出どころの説明（Chartmetric 以外から出した案に付ける） */
+  note?: string;
+  /** 人が選ぶまで反映の対象にしない（一部の合計など、そのままでは確かでない案） */
+  manual?: boolean;
 }
 /** 柱の「いま」と Chartmetric の値が違う指標（反映するかは人が決める） */
 export function kpiUpdates(plan: CareerPlan): KpiUpdate[] {

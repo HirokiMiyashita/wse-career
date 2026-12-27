@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { addDays, fmt, isImportantChange, today, setKpiNow } from "@/lib/domain/calc";
 import { effectText, projectEffects } from "@/lib/domain/chartmetric";
+import { isMoneyKpi } from "@/lib/domain/money";
 import type { Change, Goal, Project } from "@/lib/domain/types";
 import { loadTrends } from "@/server/metrics";
 import { applyPatch, assessSchedule, findMilestone } from "@/lib/domain/schedule";
@@ -537,6 +538,10 @@ export const projectsRouter = {
       const added = ensureLiveGoal(project, artist);
       const result = (id: string) => input.results.find((x) => x.goalId === id)?.result;
 
+      // 収支の目標に入れた結果の合計（円）
+      const nets = project.goals.filter((g) => g.unit === "円以上").map((g) => result(g.id)).filter((v): v is number => v != null);
+      const net = nets.length ? nets.reduce((x, y) => x + y, 0) : null;
+
       // キャリアプランの柱に反映
       const careerUpdates: string[] = [];
       const touched = new Set<string>();
@@ -570,6 +575,9 @@ export const projectsRouter = {
             workKpi.now += 1;
           }
         }
+        // 収支は、企画に入っていない収入・支出があるので自動では反映せず、プランの画面で合計の案を出す
+        const moneyKpi = a.plan.pillars.flatMap((x) => x.kpis.map((k) => ({ pillar: x.name, k }))).find((x) => isMoneyKpi(x.k));
+        if (moneyKpi && net !== null) careerUpdates.push(`柱「${moneyKpi.pillar}」の${moneyKpi.k.label}は、プランの画面で、企画の収支の合計を確かめて反映`);
         careerUpdates.push(`次のキャリアレビュー（${a.plan.nextReview.replace(/-/g, "/")}）の議題に追加`);
       });
 
@@ -587,7 +595,7 @@ export const projectsRouter = {
       const effects = trends ? projectEffects(project, trends.effects).filter((e) => !e.readyOn) : [];
       await mutateProject(sb, input.projectId, (p) => {
         if (added && result(added.id) != null) ensureLiveGoal(p, artist);
-        p.review = { recordedAt: now, kpis, good: input.good, issues: input.issues, next: input.next, careerUpdates };
+        p.review = { recordedAt: now, kpis, good: input.good, issues: input.issues, next: input.next, careerUpdates, ...(net !== null && { net }) };
         p.phase = 5;
         p.period = p.period.replace("（予定）", "（完了）");
         p.tasks.forEach((t) => {

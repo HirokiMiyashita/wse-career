@@ -5,6 +5,7 @@ import { KpiButton } from "@/components/artist/plan-editor";
 import { api } from "@/lib/orpc/server";
 import { buildAgenda } from "@/lib/domain/agenda";
 import { kpiUpdates } from "@/lib/domain/chartmetric";
+import { moneyUpdates } from "@/lib/domain/money";
 import { diffDays, nextMilestone, progress, today, ymd } from "@/lib/domain/calc";
 import { NEXT_PLAN_REF, renewalText } from "@/lib/domain/plan-period";
 import { NextPlanBanner } from "@/components/artist/next-plan-banner";
@@ -56,7 +57,7 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
 
       <ListenersCard artistId={id} trend={trends.listeners} />
 
-      <KpiUpdates artistId={id} updates={kpiUpdates(pl)} />
+      <KpiUpdates artistId={id} updates={[...kpiUpdates(pl), ...moneyUpdates(id, pl, projects, now)]} />
 
       <CareerMap artist={artist} artists={artists} projects={cards} />
 

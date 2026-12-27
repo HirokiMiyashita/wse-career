@@ -330,6 +330,8 @@ export interface ProjectReview {
   issues: string[];
   next: string[];
   careerUpdates: string[];
+  /** 収支の目標に入れた結果の合計（円）。収支を入れていなければ無い */
+  net?: number;
 }
 export interface Project {
   id: string;
