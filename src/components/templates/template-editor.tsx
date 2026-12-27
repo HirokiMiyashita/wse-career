@@ -57,7 +57,21 @@ const input = "h-8 rounded-md border bg-white px-2 text-[12.5px] outline-none fo
 const area = "w-full rounded-md border bg-white px-2 py-1 text-[12.5px] outline-none focus:border-primary disabled:bg-slate-50";
 const PEOPLE_LIST = Object.values(PEOPLE);
 
-/** 計画テンプレートの編集（管理者）。タスクと予算の雛形を表で編集し、例の計画と検証結果をその場で見る */
+/** 「発売の12日前」のような言い方 */
+function pointText(v: { anchor: Anchor; offset: number }) {
+  const a = ANCHORS.find((x) => x.key === v.anchor)?.label ?? v.anchor;
+  return v.offset === 0 ? `${a}の当日` : v.offset > 0 ? `${a}の${v.offset}日後` : `${a}の${-v.offset}日前`;
+}
+/** タスクの日程を文で（基準が同じなら「発売の12日前〜6日前」） */
+function spanText(t: TemplateTask) {
+  const s = pointText(t.start);
+  if (t.start.anchor === t.due.anchor && t.start.offset === t.due.offset) return s;
+  if (t.start.anchor !== t.due.anchor) return `${s}〜${pointText(t.due)}`;
+  const label = ANCHORS.find((x) => x.key === t.due.anchor)?.label ?? t.due.anchor;
+  return `${s}〜${pointText(t.due).slice(label.length + 1)}`;
+}
+
+/** 計画テンプレートの編集（管理者）。例の計画のガントと右ペインでタスクを、表で予算の雛形を編集し、検証結果をその場で見る */
 export function TemplateEditor({ template, canEdit, now }: { template: PlanTemplate; canEdit: boolean; now: string }) {
   const router = useRouter();
   const { run, pending } = useAction();
@@ -162,7 +176,8 @@ export function TemplateEditor({ template, canEdit, now }: { template: PlanTempl
     });
   }
 
-  const taskLabel = (key: string) => tasks.find((t) => t.key === key)?.title ?? key;
+  /** いまの例の計画で作られるテンプレートのタスク */
+  const made = new Set(Object.values(preview.sources));
   const anchorSelect = (value: { anchor: Anchor; offset: number }, onChange: (v: { anchor: Anchor; offset: number }) => void) => (
     <span className="inline-flex items-center gap-1">
       <select className={cn(input, "w-[118px]")} disabled={!canEdit} value={value.anchor} onChange={(e) => onChange({ ...value, anchor: e.target.value as Anchor })}>
@@ -301,129 +316,50 @@ export function TemplateEditor({ template, canEdit, now }: { template: PlanTempl
             /> : <div className="text-sm text-muted-foreground">この種類ではタスクが作られません</div>}</div>
       </section>
 
-      {/* タスクの雛形 */}
+      {/* タスクの雛形：一覧だけ。編集は右ペインで */}
       <section className="rounded-xl border bg-card shadow-xs">
         <header className="border-b px-5 py-3.5">
           <b>タスクの雛形</b>
-          <span className="ml-2 text-[12px] text-muted-foreground">行か例の計画のタスクをクリックすると、右に詳細（着手条件・完了条件など）が開きます</span>
+          <span className="ml-2 text-[12px] text-muted-foreground">
+            全{tasks.length}件。行を押すと右に詳細が開きます。ガントに出ないタスク（ほかの企画の種類だけで作るもの）もここから直せます
+          </span>
         </header>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1180px] text-[12.5px]">
-            <thead>
-              <tr className="bg-slate-50 text-left text-[11.5px] text-muted-foreground">
-                {["タスク名", "作る条件", "開始", "期限", "実行", "承認", "前のタスク", "間に合わせる予定", "固定", ""].map((h) => (
-                  <th key={h} className="whitespace-nowrap border-b px-2.5 py-2 font-semibold">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {WORKSTREAMS.map((w) => {
-                const rows = tasks.filter((t) => t.ws === w.key);
-                return [
-                  <tr key={w.key} className="bg-slate-50/70">
-                    <td colSpan={10} className="px-2.5 py-1.5 text-[12px] font-bold text-slate-600">
-                      {w.name}
-                      {canEdit && (
-                        <button onClick={() => addTask(w.key)} className="ml-3 text-[11.5px] font-semibold text-primary">
-                          ＋ タスクを追加
-                        </button>
-                      )}
-                    </td>
-                  </tr>,
-                  ...rows.map((t) => {
-                    const row = (
-                      <tr key={t.key} className={cn("border-b border-slate-100 align-middle", open === t.key && "bg-indigo-50/40")} onClick={(e) => (e.target as HTMLElement).tagName === "TD" && setOpen(open === t.key ? null : t.key)}>
-                        <td className="px-2.5 py-1.5">
-                          <input className={cn(input, "w-60")} disabled={!canEdit} value={t.title} onChange={(e) => updTask(t.key, { title: e.target.value })} />
-                        </td>
-                        <td className="px-2.5 py-1.5">
-                          <select className={cn(input, "w-36")} disabled={!canEdit} value={t.when} onChange={(e) => updTask(t.key, { when: e.target.value as TemplateTask["when"] })}>
-                            {CONDITIONS.map((c) => (
-                              <option key={c.key} value={c.key}>
-                                {c.label}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="whitespace-nowrap px-2.5 py-1.5">{anchorSelect(t.start, (v) => updTask(t.key, { start: v }))}</td>
-                        <td className="whitespace-nowrap px-2.5 py-1.5">{anchorSelect(t.due, (v) => updTask(t.key, { due: v }))}</td>
-                        <td className="px-2.5 py-1.5">
-                          <select className={cn(input, "w-28")} disabled={!canEdit} value={t.exec} onChange={(e) => updTask(t.key, { exec: e.target.value })}>
-                            {PEOPLE_LIST.filter((x) => x.kind !== "none").map((x) => (
-                              <option key={x.key} value={x.key}>
-                                {personName(x.key)}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-2.5 py-1.5">
-                          <select className={cn(input, "w-24")} disabled={!canEdit} value={t.approver} onChange={(e) => updTask(t.key, { approver: e.target.value })}>
-                            {PEOPLE_LIST.map((x) => (
-                              <option key={x.key} value={x.key}>
-                                {personName(x.key)}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-2.5 py-1.5">
-                          <div className="flex max-w-56 flex-wrap items-center gap-1">
-                            {t.deps.map((d) => (
-                              <span key={d} className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[11.5px]">
-                                {taskLabel(d)}
-                                {canEdit && (
-                                  <button onClick={() => updTask(t.key, { deps: t.deps.filter((x) => x !== d) })} className="text-slate-400 hover:text-red-600" aria-label="外す">
-                                    ×
-                                  </button>
-                                )}
-                              </span>
-                            ))}
-                            {canEdit && (
-                              <select className={cn(input, "h-6 w-16 px-1 text-[11px]")} value="" onChange={(e) => e.target.value && updTask(t.key, { deps: [...t.deps, e.target.value] })}>
-                                <option value="">＋</option>
-                                {tasks
-                                  .filter((x) => x.key !== t.key && !t.deps.includes(x.key))
-                                  .map((x) => (
-                                    <option key={x.key} value={x.key}>
-                                      {x.title}
-                                    </option>
-                                  ))}
-                              </select>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-2.5 py-1.5">
-                          <select className={cn(input, "w-36")} disabled={!canEdit} value={t.milestone ?? ""} onChange={(e) => updTask(t.key, { milestone: (e.target.value || undefined) as TemplateTask["milestone"] })}>
-                            <option value="">なし</option>
-                            {MILESTONE_REFS.map((m) => (
-                              <option key={m.key} value={m.key}>
-                                {m.label}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-2.5 py-1.5 text-center">
-                          <input type="checkbox" disabled={!canEdit} checked={!!t.fixed} onChange={(e) => updTask(t.key, { fixed: e.target.checked })} />
-                        </td>
-                        <td className="whitespace-nowrap px-2.5 py-1.5 text-right">
-                          <button onClick={() => setOpen(open === t.key ? null : t.key)} className="text-[11.5px] text-primary">
-                            {open === t.key ? "閉じる" : "詳細"}
-                          </button>
-                          {canEdit && (
-                            <button onClick={() => confirm(`「${t.title}」を削除しますか？`) && removeTask(t.key)} className="ml-2 text-[11.5px] text-slate-400 hover:text-red-600">
-                              削除
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                    return row;
-                  }),
-                ];
-              })}
-            </tbody>
-          </table>
+        <div className="divide-y divide-slate-100">
+          {WORKSTREAMS.map((w) => {
+            const rows = tasks.filter((t) => t.ws === w.key);
+            return (
+              <div key={w.key}>
+                <div className="flex items-center bg-slate-50/70 px-5 py-1.5 text-[12px] font-bold text-slate-600">
+                  {w.name}
+                  <span className="ml-1.5 font-normal text-muted-foreground">{rows.length}</span>
+                  {canEdit && (
+                    <button onClick={() => addTask(w.key)} className="ml-3 text-[11.5px] font-semibold text-primary">
+                      ＋ タスクを追加
+                    </button>
+                  )}
+                </div>
+                {rows.map((t) => {
+                  const inSample = made.has(t.key);
+                  return (
+                    <button
+                      key={t.key}
+                      onClick={() => setOpen(open === t.key ? null : t.key)}
+                      className={cn("grid w-full grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,2fr)] items-baseline gap-3 px-5 py-2 text-left text-[12.5px] hover:bg-slate-50", open === t.key && "bg-indigo-50/60", !inSample && "text-slate-400")}
+                    >
+                      <span className={cn("truncate font-medium", inSample && "text-foreground")}>
+                        {t.title}
+                        {t.fixed && <span className="ml-1 text-[10px] text-slate-400" aria-label="固定">🔒</span>}
+                        {!inSample && <span className="ml-2 text-[11px] font-normal">この例では作られない</span>}
+                      </span>
+                      <span className="truncate">{CONDITIONS.find((c) => c.key === t.when)?.label}</span>
+                      <span className="truncate">{spanText(t)}</span>
+                    </button>
+                  );
+                })}
+                {!rows.length && <div className="px-5 py-2 text-[12px] text-muted-foreground">タスクはありません</div>}
+              </div>
+            );
+          })}
         </div>
       </section>
 
