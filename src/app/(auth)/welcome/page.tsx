@@ -20,7 +20,7 @@ export default async function WelcomePage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>WSE Career へようこそ</CardTitle>
+        <CardTitle>WS_DESK へようこそ</CardTitle>
         <CardDescription>{member
             ? `${member.email} ・ ${member.status === "invited" ? `${member.kind === "employee" ? "従業員" : "アーティスト"}として招待されています` : "表示名を設定してください"}`
             : "招待メールのリンクを確認しています"}</CardDescription>

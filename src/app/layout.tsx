@@ -8,7 +8,7 @@ const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"]
 const notoSansJp = Noto_Sans_JP({ variable: "--font-noto-sans-jp", subsets: ["latin"], preload: false });
 
 export const metadata: Metadata = {
-  title: "WSE Career",
+  title: "WS_DESK",
   description: "アーティストのキャリアプランと企画を管理する WSE 社内ツール",
 };
 

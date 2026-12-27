@@ -47,7 +47,7 @@ export function Sidebar({ artists, pending, email, isAdmin }: { artists: NavArti
       <Link href="/dashboard" className="flex items-center gap-2.5 px-1 md:px-2.5 md:pb-4">
         <span className="flex size-8 items-center justify-center rounded-lg bg-slate-900 text-xs font-bold text-white">WS</span>
         <span className="hidden md:block">
-          <b className="block text-sm leading-tight">WSE Career</b>
+          <b className="block text-sm leading-tight">WS_DESK</b>
           <span className="text-[11px] text-muted-foreground">キャリア＆プロジェクト</span>
         </span>
       </Link>

@@ -24,7 +24,7 @@ export default async function MeLayout({ children }: Readonly<{ children: React.
             {artist ? <ArtistAvatar name={artist.name} color={artist.color} /> : <span className="flex size-8 items-center justify-center rounded-lg bg-slate-900 text-xs font-bold text-white">WS</span>}
             <div className="min-w-0 flex-1">
               <b className="block truncate text-[15px] leading-tight">{artist?.name ?? member.display_name}</b>
-              <span className="text-[11px] text-muted-foreground">WSE Career</span>
+              <span className="text-[11px] text-muted-foreground">WS_DESK</span>
             </div>
             <form action={signOut}>
               <Button variant="ghost" size="sm" type="submit" className="text-xs text-muted-foreground">
