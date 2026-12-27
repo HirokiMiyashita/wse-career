@@ -112,6 +112,8 @@ export async function readBreakdown(file: File, ctx: { category: string; item: s
 
 /* ---------- アーティストのインタビュー ---------- */
 
+/** インタビューに直接の答えがなくても、AI が推測して埋めてよい項目 */
+const INFERABLE = ["purpose", "core", "persona", "values", "keywords", "want", "worry", "visionIdeas"] as const;
 const interviewSchema = z.object({
   summary: z.string().describe("インタビュー全体の要約。本人の言葉を活かし、400〜700字"),
   purpose: z
@@ -122,13 +124,32 @@ const interviewSchema = z.object({
   values: z.array(z.string()).describe("本人が大切にしていること。3〜5個、それぞれ短く"),
   keywords: z.array(z.string()).describe("計画の基盤になるキーワード。3〜6個、それぞれ数語"),
   want: z.string().describe("本人が大事にしたいこと（ヒアリングメモ用。1〜3文）"),
-  worry: z.string().describe("不安・課題に感じていること（ヒアリングメモ用。1〜3文）。語られていなければ空文字"),
+  worry: z.string().describe("不安・課題に感じていること（ヒアリングメモ用。1〜3文）。語られていなければ、ほかの回答から推測する"),
   visionIdeas: z.array(z.string()).describe("目指す姿の案を3つ。売上ではなく、本人がどんなアーティストになっているかを1文で"),
   name: z.string().describe("インタビューを受けたアーティスト本人の活動名。書かれている表記のまま。ファイル名からも判断してよい。分からなければ空文字"),
   role: z.string().describe("活動内容（例：ラッパー／トラックメイカー）。分からなければ空文字"),
   base: z.string().describe("活動の拠点の地名。分からなければ空文字"),
+  inferred: z
+    .array(
+      z.object({
+        field: z.enum(INFERABLE).describe("推測で埋めた項目"),
+        basis: z.string().describe("インタビューのどの回答・どの言葉から推測したか。1文"),
+      }),
+    )
+    .describe("本人が直接語っておらず、ほかの回答から推測して埋めた項目。本人の言葉をまとめただけの項目は入れない。なければ空の配列"),
 });
 export type InterviewDraft = z.infer<typeof interviewSchema>;
+/** 推測した項目の、画面での呼び名 */
+export const INFERABLE_LABEL: Record<(typeof INFERABLE)[number], string> = {
+  purpose: "何のために音楽をやっているか",
+  core: "アーティストとしての核",
+  persona: "人物像",
+  values: "大切にしていること",
+  keywords: "キーワード",
+  want: "本人が大事にしたいこと",
+  worry: "不安・課題に感じていること",
+  visionIdeas: "目指す姿の案",
+};
 
 export async function readInterview(input: { file?: File; text?: string; artistName?: string; horizon?: string }): Promise<InterviewDraft> {
   const blocks: DocBlock[] = [];
@@ -144,7 +165,10 @@ export async function readInterview(input: { file?: File; text?: string; artistN
     [
       "あなたは音楽事務所のマネージャーと一緒に、所属アーティストのキャリアプランを作ります。",
       "アーティスト本人へのインタビュー（数十問の質問と回答）を読み、本人が何のために音楽をやっているのか、どんなアーティスト・人間になりたいのかを導き出します。",
-      "書くのは下書きで、マネージャーと本人が確認して直します。本人が語っていないことを作らず、本人の言葉や言い回しをできるだけ活かしてください。",
+      "書くのは下書きで、マネージャーと本人が確認して直します。本人の言葉や言い回しをできるだけ活かしてください。",
+      "インタビューに直接の答えがない項目は、空にせず、ほかの回答・エピソード・言葉の選び方から推測して埋めてください。推測するときも、本人が言いそうな言葉で、インタビューの中に手がかりがある内容にします。",
+      "推測で埋めた項目は、必ず inferred に入れ、何から推測したかを書いてください。マネージャーが本人に確かめるために使います。",
+      "推測してよいのは、考え・姿勢・人物像・不安などの内面です。実績・出来事・日付・人名・会場名・数字などの事実は、インタビューにないものを作らないでください。summary は語られたことだけを要約し、推測を混ぜません。活動名・活動内容・拠点も推測しません。",
       "数値の目標は作りません。",
     ].join("\n"),
     blocks,
@@ -286,7 +310,8 @@ const aboutText = (a: AboutArtist) =>
 
 const DRAFT_RULES = [
   "あなたは音楽事務所のマネージャーと一緒に、所属アーティストのキャリアプランを作ります。書くのは下書きで、マネージャーと本人が確認して直します。",
-  "本人の言葉や言い回しをできるだけ活かし、誰にでも当てはまる文章にしないでください。本人が語っていない事実を作らないでください。",
+  "本人の言葉や言い回しをできるだけ活かし、誰にでも当てはまる文章にしないでください。",
+  "材料が足りないところは、空にせず、渡した情報（本人の言葉・活動内容・数字）から推測して補ってください。ただし、実績・出来事・人名・会場名などの事実は、渡した中にないものを作らないでください。",
   "動員数・再生数・会場の規模などの数字は、渡した中にあるもの以外は書かないでください。",
 ];
 

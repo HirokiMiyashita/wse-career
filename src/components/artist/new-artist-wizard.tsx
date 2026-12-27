@@ -7,7 +7,7 @@ import { client } from "@/lib/orpc/client";
 import { addDays, fmt, formatKpi, formatNow, today } from "@/lib/domain/calc";
 import { DEFAULT_BENCHMARKS, type Benchmarks, SCOPE_LEVELS, type ScopeItem, defaultScopeItems, scopeFromItems } from "@/lib/domain/constants";
 import { SCENARIOS, type ListenersPath } from "@/lib/domain/growth";
-import { isListenersKpi, type PillarKey, type ScopeLevel } from "@/lib/domain/types";
+import { isListenersKpi, type InterviewInference, type PillarKey, type ScopeLevel } from "@/lib/domain/types";
 import { Note, Pill } from "@/components/app/ui";
 import { useToast } from "@/components/app/overlay";
 import { Chip, Field } from "@/components/project/new-project-dialog";
@@ -17,7 +17,7 @@ import { ChartmetricSearch } from "./chartmetric-fetch";
 import { GrowthPicker, type PeerSet } from "./growth-picker";
 import { MonthlyTargets } from "./monthly-targets";
 import { goalKey, goalsFromInputs, proposeStepGoals } from "@/lib/domain/step-goals";
-import { InterviewImport, type InterviewResult } from "./interview-import";
+import { InferredNote, InterviewImport, type InterviewResult } from "./interview-import";
 
 const STEPS = ["基本情報", "現在地", "目指す姿", "柱と指標", "ステップ", "最初の企画と確定"];
 
@@ -98,7 +98,7 @@ interface Form {
   memo: { want: string; worry: string };
   /** 何のために音楽をやっているか */
   purpose: string;
-  interview: { summary: string; source: string } | null;
+  interview: { summary: string; source: string; inferred?: InterviewInference[] } | null;
   portfolio: { core: string; persona: string; values: string[]; keywords: string[] } | null;
   years: number;
   vision: string;
@@ -266,11 +266,11 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
       memo: { want: x.memo.want || r.want, worry: x.memo.worry || r.worry },
       purpose: r.purpose,
       visionIdeas: r.visionIdeas.length ? r.visionIdeas : x.visionIdeas,
-      interview: { summary: r.summary, source: r.source },
+      interview: { summary: r.summary, source: r.source, inferred: r.inferred },
       portfolio: { core: r.core, persona: r.persona, values: r.values, keywords: r.keywords },
     }));
     setError(null);
-    toast("インタビューから下書きを作りました。各ステップで確認・修正してください");
+    toast(r.inferred.length ? `インタビューから下書きを作りました。${r.inferred.length}項目はAIの推測です。本人に確かめてください` : "インタビューから下書きを作りました。各ステップで確認・修正してください");
   }
 
   /** Chartmetric で本人を選び、現在地の数値を入れる。作品数・曲数は入力済みなら残す */
@@ -514,7 +514,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
             <section className={cn(card, "mb-4 border-indigo-200 bg-indigo-50/40")}>
               <b>インタビューから下書きを作る</b>
               <div className="mb-3 text-[12.5px] text-slate-500">
-                本人へのインタビューを入れると、AIが要約して「何のために音楽をやっているか」・ヒアリングメモ・目指す姿の案・ポートフォリオの下書きを作ります。あとは各ステップで確認して直すだけです（インタビューがなければ、このまま下の欄から入力できます）。
+                本人へのインタビューを入れると、AIが要約して「何のために音楽をやっているか」・ヒアリングメモ・目指す姿の案・ポートフォリオの下書きを作ります。インタビューで語られていない項目は、AIがほかの回答から推測して埋め、どれが推測かを表示します。あとは各ステップで確認して直すだけです（インタビューがなければ、このまま下の欄から入力できます）。
               </div>
               {f.interview ? (
                 <div className="space-y-2 text-[13px]">
@@ -526,6 +526,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                     <span className="text-xs font-semibold text-muted-foreground">インタビューの要約（{f.interview.source}）</span>
                     <div className="whitespace-pre-wrap leading-relaxed text-slate-600">{f.interview.summary}</div>
                   </div>
+                  <InferredNote items={f.interview.inferred} />
                   <Button variant="outline" size="sm" onClick={() => set({ interview: null, portfolio: null })}>
                     別のインタビューを読み込む
                   </Button>

@@ -2,10 +2,29 @@
 
 import { useRef, useState } from "react";
 import { client } from "@/lib/orpc/client";
+import type { InterviewInference } from "@/lib/domain/types";
 import { useToast } from "@/components/app/overlay";
 import { Button } from "@/components/ui/button";
 
 export type InterviewResult = Awaited<ReturnType<typeof client.artists.readInterview>>;
+
+/** AI が推測で埋めた項目の一覧。本人が語ったことと区別して、確かめてもらう */
+export function InferredNote({ items, className }: { items?: InterviewInference[]; className?: string }) {
+  if (!items?.length) return null;
+  return (
+    <div className={`rounded-lg bg-amber-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-amber-900 ${className ?? ""}`}>
+      <b>AIが推測で埋めた項目（{items.length}）</b>
+      <div>インタビューで本人が直接は語っていないため、ほかの回答から推測しました。本人に確かめてから使ってください。</div>
+      <ul className="mt-1 list-disc pl-5">
+        {items.map((x) => (
+          <li key={x.label}>
+            <b>{x.label}</b>：{x.basis}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 const ACCEPT = "application/pdf,text/plain,.pdf,.txt,.md";
 

@@ -150,11 +150,20 @@ export interface PastPlan {
   /** このプランの間に終わった企画 */
   projects: { id: string; title: string; step: number }[];
 }
+/** インタビューで本人が直接語っておらず、AI がほかの回答から推測して埋めた項目 */
+export interface InterviewInference {
+  /** 項目の名前（「人物像」など） */
+  label: string;
+  /** 何から推測したか */
+  basis: string;
+}
 export interface Interview {
   summary: string;
   /** 取り込んだファイル名（貼り付けたときは「貼り付け」） */
   source: string;
   recordedAt: string;
+  /** AI が推測で埋めた項目。本人に確かめるために残す */
+  inferred?: InterviewInference[];
 }
 export interface Portfolio {
   /** アーティストとしての核（どんな魂・意義を持って音楽をやっているか） */

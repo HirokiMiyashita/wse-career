@@ -10,7 +10,7 @@ import { cleanGoals } from "@/lib/domain/step-goals";
 import { horizonOf, MAX_YEARS, NEXT_PLAN_REF, PLAN_REF, remapStep, yearOf } from "@/lib/domain/plan-period";
 import { isListenersKpi, type Artist, type PillarKey, type Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, listProjects, mutateArtist, mutateProject, newId, withdrawPlanApprovals } from "@/server/repo";
-import { adviseGrowth, designPortfolio, draftSteps, draftVisions, readInterview } from "@/server/ai/claude";
+import { adviseGrowth, designPortfolio, draftSteps, draftVisions, INFERABLE_LABEL, readInterview } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, loadTrends, syncMetrics } from "@/server/metrics";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -18,7 +18,7 @@ import { adminProcedure, authedProcedure, employeeProcedure } from "../base";
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const scopeLevel = z.enum(["提供", "個別協議", "担当外"]);
-const interviewSchema = z.object({ summary: z.string(), source: z.string() });
+const interviewSchema = z.object({ summary: z.string(), source: z.string(), inferred: z.array(z.object({ label: z.string().max(40), basis: z.string().max(400) })).max(8).optional() });
 const portfolioSchema = z.object({ core: z.string(), persona: z.string(), values: z.array(z.string()), keywords: z.array(z.string()) });
 const hex = z.string().refine(isHex, "色は #RRGGBB で指定してください");
 const designSchema = z.object({
@@ -195,7 +195,8 @@ export const artistsRouter = {
     .handler(async ({ input }) => {
       const horizon = input.years ? `${Number(today().slice(0, 4)) + input.years}年末` : undefined;
       const draft = await readInterview({ text: input.text, file: input.file, artistName: input.artistName, horizon });
-      return { ...draft, source: input.file?.name ?? "貼り付け" };
+      const inferred = draft.inferred.filter((x) => x.basis.trim()).map((x) => ({ label: INFERABLE_LABEL[x.field], basis: x.basis.trim() }));
+      return { ...draft, inferred, source: input.file?.name ?? "貼り付け" };
     }),
 
   /**

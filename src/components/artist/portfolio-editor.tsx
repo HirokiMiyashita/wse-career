@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
-import type { Artist, PortfolioDesign } from "@/lib/domain/types";
+import type { Artist, InterviewInference, PortfolioDesign } from "@/lib/domain/types";
 import { Modal, useToast } from "@/components/app/overlay";
 import { Note } from "@/components/app/ui";
 import { useAction } from "@/components/app/use-action";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { InterviewImport, type InterviewResult } from "./interview-import";
+import { InferredNote, InterviewImport, type InterviewResult } from "./interview-import";
 import { PortfolioLanding, portfolioContent } from "./portfolio-landing";
 import { PublishBar, ShowPanel } from "./portfolio-publish";
 
@@ -22,7 +22,7 @@ interface Draft {
   keywords: string;
   /** キャッチコピー（見た目を決めてあるときだけ使う） */
   tagline: string;
-  interview: { summary: string; source: string } | null;
+  interview: { summary: string; source: string; inferred?: InterviewInference[] } | null;
 }
 
 const lines = (s: string) => s.split(/\n|、|,/).map((x) => x.trim()).filter(Boolean);
@@ -40,7 +40,7 @@ export function PortfolioView({ artist, canPublish, origin }: { artist: Artist; 
   const [designing, setDesigning] = useState(false);
   const tagline = pf?.design?.tagline ?? "";
   const fromSaved = (): Draft => ({ purpose: pl.purpose ?? "", core: pf?.core ?? "", persona: pf?.persona ?? "", values: (pf?.values ?? []).join("\n"), keywords: (pf?.keywords ?? []).join("、"), tagline, interview: null });
-  const fromInterview = (r: InterviewResult): Draft => ({ purpose: r.purpose, core: r.core, persona: r.persona, values: r.values.join("\n"), keywords: r.keywords.join("、"), tagline, interview: { summary: r.summary, source: r.source } });
+  const fromInterview = (r: InterviewResult): Draft => ({ purpose: r.purpose, core: r.core, persona: r.persona, values: r.values.join("\n"), keywords: r.keywords.join("、"), tagline, interview: { summary: r.summary, source: r.source, inferred: r.inferred } });
   const empty = !pl.purpose && !pf;
   const busy = designing || pending;
 
@@ -128,6 +128,7 @@ export function PortfolioView({ artist, canPublish, origin }: { artist: Artist; 
               </span>
             </summary>
             {pl.interview && <div className="mt-3 max-w-[52rem] whitespace-pre-wrap text-[13.5px] leading-loose text-slate-600">{pl.interview.summary}</div>}
+            <InferredNote items={pl.interview?.inferred} className="mt-3 max-w-[52rem]" />
           </details>
         </>
       )}
@@ -202,6 +203,7 @@ function PortfolioEditor({ artist, initial, hasDesign, onClose }: { artist: Arti
         <Label text="計画の基盤になるキーワード（「、」で区切る）">
           <input className={cn(ta, "h-9 py-0")} value={d.keywords} onChange={(e) => set({ keywords: e.target.value })} />
         </Label>
+        <InferredNote items={d.interview?.inferred} />
         {d.interview && (
           <details className="rounded-lg border bg-slate-50 px-3 py-2 text-[12.5px]">
             <summary className="cursor-pointer font-semibold">インタビューの要約（{d.interview.source}）</summary>
