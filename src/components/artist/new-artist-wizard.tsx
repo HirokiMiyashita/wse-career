@@ -19,6 +19,34 @@ import { MonthlyTargets } from "./monthly-targets";
 import { InterviewImport, type InterviewResult } from "./interview-import";
 
 const STEPS = ["基本情報", "現在地", "目指す姿", "柱と指標", "ステップ", "最初の企画と確定"];
+
+/** 各ステップの冒頭に出す説明。「何を決めるか」と「決めたものがどこで使われるか」 */
+const STEP_WHY: { what: string; use: string[] }[] = [
+  {
+    what: "誰のプランかと、WSがどこまで手伝うかを決めます。インタビューがあれば、ここで読み込みます。",
+    use: ["インタビューは、このあとAIが目指す姿・ステップ・ポートフォリオの下書きを作るときの材料になります", "名前と活動内容は、プランの画面とポートフォリオ（公開ページ）に出ます", "業務範囲は、企画のタスクの担当を決めるときに「WSの担当外です」などの注意を出すのに使います"],
+  },
+  {
+    what: "いまの数値（出発点）と、本人の考え・不安を残します。",
+    use: ["数値は、柱の目標に対して「いまどこまで来たか」を測る出発点になります", "月間リスナーは、似たアーティストの伸びから目標の案を出すのに使います", "ヒアリングメモは、AIの下書きの材料になります。不安・課題は、早い時期のステップで手当てするように使います"],
+  },
+  {
+    what: "期限の時点で、本人がどんなアーティストになっているかを言葉で決めます（売上や数字ではなく、定性的なゴール）。",
+    use: ["本人とWSが合意する、プランの中心になります", "次の「柱と指標」は、この姿を数字で測れるように分けたものです", "「ステップ」は、ここに向かって時期ごとに進む道のりです", "「何のために音楽をやっているか」は、迷ったときの判断の軸として残し、ポートフォリオにも出ます"],
+  },
+  {
+    what: "目指す姿を4つの柱に分け、それぞれ数字の目標を決めます（定量的なゴール）。名前・中身・指標は自由に変えられます。",
+    use: ["プランの画面とホームで、柱ごとの進み具合（いま → 目標）として表示されます", "企画の振り返りで出た結果は、柱の数値に反映されます", "キャリアレビューでは、柱の進み具合を本人と確認して、プランを見直します"],
+  },
+  {
+    what: "いまから目指す姿までを時期で区切り、時期ごとにやることと、重点を置く柱を決めます（途中の目標）。",
+    use: ["企画は、必ずどれかのステップから作ります。ステップは「この企画は何のためにやるか」の根拠になります", "ホームと本人の画面に、日付から「いまのステップ」が出ます", "重点を置く柱は、その時期の企画でどの数字を伸ばすかの目安になります"],
+  },
+  {
+    what: "最初の企画を作るかと、本人と合意する打ち合わせの日を決めて保存します。",
+    use: ["保存すると「判断待ち」に「キャリアプランの合意」が入り、本人とWSの確認がそろうとプランが確定します", "最初の企画は、1つめのステップのための企画として作られます"],
+  },
+];
 /** 現在地の入力欄 */
 const NOW_FIELDS = [
   ["listeners", "月間リスナー", "人", "例：6500"],
@@ -428,6 +456,17 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
           </Note>
         )}
 
+        <Note tone="primary" className="mb-4">
+          <b className="text-[13px]">このステップで決めること</b>
+          <div>{STEP_WHY[step].what}</div>
+          <b className="mt-2 block text-[13px]">何に使われるか</b>
+          <ul className="list-disc pl-5">
+            {STEP_WHY[step].use.map((u) => (
+              <li key={u}>{u}</li>
+            ))}
+          </ul>
+        </Note>
+
         {step === 0 && (
           <>
             <section className={cn(card, "mb-4 border-indigo-200 bg-indigo-50/40")}>
@@ -631,9 +670,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                 </div>
               )}
             </div>
-            <Note tone="primary" className="mt-3">
-              目指す姿は「売上」ではなく、本人がどんなアーティストになっているかを書きます。「何のために音楽をやっているか」は、食べていけるかどうかに関係なく、この音楽を通して何がしたいかです。数値の目標は次の「柱と指標」で決めます。
-            </Note>
+            <div className="mt-3 text-xs text-muted-foreground">「何のために音楽をやっているか」は、食べていけるかどうかに関係なく、この音楽を通して何がしたいかです。</div>
           </>
         )}
 
@@ -658,7 +695,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                 )}
               </div>
             )}
-            <p className="mb-3 text-[13px] text-slate-500">目指す姿を4つの柱に分けます。名前・中身・指標は自由に変えられます。「いま」は前のステップで入れた数値です。</p>
+            <p className="mb-3 text-[13px] text-slate-500">「いま」は前のステップで入れた数値です。</p>
             <div className="grid gap-4 lg:grid-cols-2">
               {f.pillars.map((p, i) => {
                 const upd = (patch: Partial<PillarDraft>) => set({ pillars: f.pillars!.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
@@ -703,7 +740,6 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
 
         {step === 4 && f.steps && f.pillars && (
           <>
-            <p className="mb-3 text-[13px] text-slate-500">期間を区切り、それぞれの時期に何をするか、どの柱に重点を置くかを決めます。各時期の企画は、あとからロードマップに追加します。</p>
             <div className="grid items-start gap-3.5 md:grid-cols-3">
               {f.steps.map((s, i) => {
                 const upd = (patch: Partial<StepDraft>) => set({ steps: f.steps!.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
