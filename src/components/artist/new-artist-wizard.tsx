@@ -252,6 +252,18 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
   const [ladder, setLadder] = useState(false);
   const set = (patch: Partial<Form>) => setF((x) => ({ ...x, ...patch }));
   const horizonYear = Number(today().slice(0, 4)) + f.years;
+  const baseYear = horizonYear - f.years;
+  /** プランの期限より前の節目（5年のプランなら1・2・3年後）。それぞれの年末に目指す姿を持つ */
+  const milestones = YEARS.filter((y) => y < f.years);
+  const visionOf = (y: number) => (y === f.years ? f.vision : (f.byYears[y]?.vision ?? ""));
+  const ideasOf = (y: number) => (y === f.years ? f.visionIdeas : (f.byYears[y]?.visionIdeas ?? null));
+  const setVisionOf = (y: number, vision: string) =>
+    setF((x) => (y === x.years ? { ...x, vision } : { ...x, byYears: { ...x.byYears, [y]: { ...(x.byYears[y] ?? { visionIdeas: null, steps: null }), vision } } }));
+  /** ステップ（「2028」など）の終わりに目指す姿。節目の年でなければ空 */
+  const stepVision = (label: string) => {
+    const y = Number(label) - baseYear;
+    return milestones.includes(y) ? visionOf(y).trim() : "";
+  };
   const canDraft = [f.purpose, f.interview?.summary ?? "", f.memo.want, f.memo.worry].some((x) => x.trim());
   const listenersTarget = num(f.pillars?.flatMap((p) => p.kpis).find(isListenersKpi)?.target ?? "");
 
@@ -503,7 +515,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
         vision: f.vision,
         pillars: f.pillars.map((p) => ({ id: p.id, name: p.name, goal: p.goal, kpis: p.kpis.map((k) => `${k.label} いま${formatNow(k)}${k.target === "" ? "" : ` → 目標${formatKpi(num(k.target), k.unit)}`}`) })),
         listenersPath: f.listenersPath?.points ?? [],
-        steps: f.steps.map((s, i) => ({ label: s.label, text: s.text, goals: goalLines(i) })),
+        steps: f.steps.map((s, i) => ({ label: s.label, text: s.text, ...(stepVision(s.label) ? { vision: stepVision(s.label) } : {}), goals: goalLines(i) })),
       });
       const fill = (steps: StepDraft[] | null) => steps?.map((s, i) => (s.text.trim() || !drafts[i] ? s : { ...s, text: drafts[i].text, focus: drafts[i].focus.length ? drafts[i].focus : s.focus })) ?? null;
       setF((x) => {
@@ -539,7 +551,11 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
         years: f.years,
         vision: f.vision,
         pillars: f.pillars.map((p) => ({ id: p.id, name: p.name, goal: p.goal, kpis: p.kpis.map((k) => ({ label: k.label, base: k.base, now: k.now, ...(k.unset ? { unset: true } : {}), target: k.target === "" ? k.now + 1 : num(k.target), unit: k.unit })) })),
-        steps: f.steps.map((s, i) => ({ label: s.label, text: s.text, focus: s.focus, ...(i < f.steps!.length - 1 ? { goals: goalsFromInputs(s.goals) } : {}) })),
+        steps: f.steps.map((s, i) => {
+          const vision = i < f.steps!.length - 1 ? stepVision(s.label) : "";
+          const why = vision && f.ideaWhy[vision];
+          return { label: s.label, text: s.text, focus: s.focus, ...(vision ? { vision, ...(why ? { visionWhy: why } : {}) } : {}), ...(i < f.steps!.length - 1 ? { goals: goalsFromInputs(s.goals) } : {}) };
+        }),
         firstProject: f.first,
         reviewDate: f.reviewDate,
       });
@@ -818,6 +834,46 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                 </div>
               )}
             </div>
+            {milestones.length > 0 && (
+              <div className={cn(card, "mt-4 space-y-5")}>
+                <div>
+                  <b>途中の節目で目指す姿</b>
+                  <div className="text-[12.5px] text-slate-500">
+                    {horizonYear}年末の姿に向かう途中、それぞれの年末にどうなっていたいかです。ステップのその年に出て、AIがステップの下書きを作るときの目印にもなります。
+                  </div>
+                </div>
+                {milestones.map((y) => {
+                  const v = visionOf(y);
+                  const ideas = ideasOf(y);
+                  return (
+                    <Field key={y} label={`${baseYear + y}年末（${y}年後）に目指す姿`}>
+                      <textarea
+                        className={cn(ta(), "font-semibold")}
+                        rows={2}
+                        value={v}
+                        placeholder={ladder && !v ? "AIが案を考えています…" : "この年の終わりにどうなっていたいか"}
+                        onChange={(e) => setVisionOf(y, e.target.value)}
+                      />
+                      {f.ideaWhy[v] && <div className="mt-1 text-xs text-slate-600">目的とのつながり：{f.ideaWhy[v]}</div>}
+                      {!!ideas?.length && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {ideas.map((idea, i) => (
+                            <button
+                              key={idea}
+                              title={idea}
+                              onClick={() => setVisionOf(y, idea)}
+                              className={cn("max-w-full truncate rounded-full border px-3 py-1 text-left text-xs", v === idea ? "border-primary bg-accent font-semibold text-accent-foreground" : "text-slate-600 hover:border-indigo-200")}
+                            >
+                              案{i + 1}：{idea}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </Field>
+                  );
+                })}
+              </div>
+            )}
             <div className="mt-3 text-xs text-muted-foreground">「何のために音楽をやっているか」は、食べていけるかどうかに関係なく、この音楽を通して何がしたいかです。</div>
           </>
         )}
@@ -895,6 +951,13 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                 return (
                   <div key={i} className={cn("rounded-xl p-3", i === 0 ? "bg-indigo-50" : "bg-slate-100")}>
                     <input className={cn(input(), "mb-2 w-36 font-bold")} value={s.label} onChange={(e) => upd({ label: e.target.value })} />
+                    {(last ? f.vision : stepVision(s.label)) && (
+                      <div className="mb-2 rounded-lg bg-white/70 px-3 py-2 text-[12.5px] leading-relaxed">
+                        <span className="text-[11px] font-semibold text-muted-foreground">{last ? "期限に目指す姿" : "この年の終わりに目指す姿"}</span>
+                        <br />
+                        <b>{last ? f.vision : stepVision(s.label)}</b>
+                      </div>
+                    )}
                     <textarea className={ta()} rows={8} value={s.text} placeholder="この時期にやること" onChange={(e) => upd({ text: e.target.value })} />
                     <div className="mb-1.5 mt-2.5 text-xs font-semibold text-muted-foreground">重点を置く柱</div>
                     <div className="flex flex-wrap gap-1.5">

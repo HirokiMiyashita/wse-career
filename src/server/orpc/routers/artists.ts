@@ -65,7 +65,7 @@ const planPillars = z.array(
   z.object({ id: pillarKey, name: z.string().min(1), goal: z.string(), kpis: z.array(z.object({ label: z.string().min(1), base: z.number(), now: z.number(), target: z.number(), unit: z.string(), unset: z.boolean().optional() })) }),
 );
 const stepGoal = z.object({ pillar: pillarKey, label: z.string(), value: z.number().finite() });
-const planStep = z.object({ label: z.string().min(1), text: z.string(), focus: z.array(pillarKey), goals: z.array(stepGoal).max(40).optional() });
+const planStep = z.object({ label: z.string().min(1), text: z.string(), focus: z.array(pillarKey), vision: z.string().max(500).optional(), visionWhy: z.string().max(500).optional(), goals: z.array(stepGoal).max(40).optional() });
 /** AI に下書きを頼むときに渡す、本人についての情報 */
 const aboutArtist = z.object({
   artistName: z.string(),
@@ -103,7 +103,7 @@ export const artistsRouter = {
         pillars: z.array(z.object({ id: pillarKey, name: z.string(), goal: z.string(), kpis: z.array(z.string()) })).min(1),
         listenersPath: z.array(pathPoint),
         /** goals は、その時期の終わりの数字の目標（「月間リスナー 135,000人」など） */
-        steps: z.array(z.object({ label: z.string(), text: z.string(), goals: z.array(z.string()).max(20).optional() })).min(1).max(10),
+        steps: z.array(z.object({ label: z.string(), text: z.string(), vision: z.string().optional(), goals: z.array(z.string()).max(20).optional() })).min(1).max(10),
       }),
     )
     .handler(({ input }) => draftSteps(input)),

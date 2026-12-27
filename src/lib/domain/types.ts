@@ -51,6 +51,10 @@ export interface Step {
   label: string;
   text: string;
   focus: PillarKey[];
+  /** この時期の終わりに目指す姿（1・2・3年後など、途中の節目）。最後のステップは持たず、プランの目指す姿を使う */
+  vision?: string;
+  /** その姿が「何のために音楽をやっているか」とどうつながるか（AI の案の理由） */
+  visionWhy?: string;
   /** この時期の終わりの数字の目標。最後のステップは持たず、柱の目標値（期限の目標）を使う */
   goals?: StepGoal[];
 }

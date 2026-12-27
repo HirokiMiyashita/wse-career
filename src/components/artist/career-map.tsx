@@ -94,7 +94,14 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
                 {s.label}
                 {i === cur && <Pill tone="prog">いまここ</Pill>}
               </div>
-              <div className="mt-1 text-[13px] leading-relaxed text-slate-600">{s.text}</div>
+              {(s.vision || i === pl.steps.length - 1) && (
+                <div className="mt-1.5 rounded-lg bg-white/80 px-2.5 py-2 text-[13px] leading-relaxed" title={s.visionWhy ? `目的とのつながり：${s.visionWhy}` : undefined}>
+                  <span className="text-[11px] font-semibold text-muted-foreground">{i === pl.steps.length - 1 ? "期限に目指す姿" : "この年の終わりに目指す姿"}</span>
+                  <br />
+                  <b>{s.vision || pl.vision}</b>
+                </div>
+              )}
+              <div className="mt-1.5 text-[13px] leading-relaxed text-slate-600">{s.text}</div>
               <div className="mt-2 flex flex-wrap gap-1">
                 {s.focus.map((f) => (
                   <Tag key={f} variant="white">

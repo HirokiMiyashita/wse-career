@@ -142,6 +142,14 @@ export function PlanFields({ pillars, setPillars, steps, setSteps, path, setPath
                   外す
                 </button>
               )}
+              {i < steps.length - 1 && (
+                <input
+                  className={cn(small, "w-full")}
+                  value={s.vision ?? ""}
+                  onChange={(e) => setSteps(steps.map((x, j) => (j === i ? { ...x, vision: e.target.value, visionWhy: undefined } : x)))}
+                  placeholder="この時期の終わりに目指す姿（任意）"
+                />
+              )}
               <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
                 <span className="font-semibold">{i === steps.length - 1 ? "期限の目標（柱の目標値）" : "終わりの目標"}</span>
                 {kpiRows.map(({ pillar, k }) => {
