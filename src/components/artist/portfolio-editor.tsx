@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
-import type { Artist, InterviewInference, PortfolioDesign } from "@/lib/domain/types";
+import { unconfirmedPublic, type Artist, type InterviewInference, type PortfolioDesign } from "@/lib/domain/types";
 import { Modal, useToast } from "@/components/app/overlay";
 import { Note } from "@/components/app/ui";
 import { useAction } from "@/components/app/use-action";
@@ -72,7 +72,7 @@ export function PortfolioView({ artist, canPublish, origin }: { artist: Artist; 
         </div>
       </div>
 
-      {canPublish && pf && <PublishBar artistId={artist.id} publishedAt={pf.publishedAt} origin={origin} />}
+      {canPublish && pf && <PublishBar artistId={artist.id} publishedAt={pf.publishedAt} origin={origin} unconfirmed={unconfirmedPublic(pl.interview)} />}
       {canPublish && pf && pl.chartmetric && <ShowPanel artistId={artist.id} show={pf.show} counts={{ listeners: pl.chartmetric.latest?.listeners ? 1 : 0, streams: pl.chartmetric.tracks?.filter((t) => t.total > 0).length ?? 0, releases: pl.chartmetric.releases?.length ?? 0, playlists: pl.chartmetric.playlists?.length ?? 0 }} asOf={pl.chartmetric.latest?.at} />}
 
       {preview && (
@@ -128,7 +128,12 @@ export function PortfolioView({ artist, canPublish, origin }: { artist: Artist; 
               </span>
             </summary>
             {pl.interview && <div className="mt-3 max-w-[52rem] whitespace-pre-wrap text-[13.5px] leading-loose text-slate-600">{pl.interview.summary}</div>}
-            <InferredNote items={pl.interview?.inferred} className="mt-3 max-w-[52rem]" />
+            <InferredNote
+              items={pl.interview?.inferred}
+              className="mt-3 max-w-[52rem]"
+              pending={pending}
+              onConfirm={canPublish ? (labels) => run(() => client.artists.confirmInferred({ artistId: artist.id, labels }), "本人に確かめたことを記録しました") : undefined}
+            />
           </details>
         </>
       )}

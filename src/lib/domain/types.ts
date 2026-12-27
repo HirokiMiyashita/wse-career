@@ -156,7 +156,12 @@ export interface InterviewInference {
   label: string;
   /** 何から推測したか */
   basis: string;
+  /** 本人に確かめた日（YYYY-MM-DD）。ないあいだは「まだ確かめていない推測」として扱う */
+  confirmedAt?: string;
 }
+/** 公開ページに出る項目のうち、AI の推測のまま本人に確かめていないもの（項目の名前） */
+export const PUBLIC_INFERABLE = ["何のために音楽をやっているか", "アーティストとしての核", "人物像", "大切にしていること", "キーワード"];
+export const unconfirmedPublic = (interview: Interview | undefined) => (interview?.inferred ?? []).filter((x) => !x.confirmedAt && PUBLIC_INFERABLE.includes(x.label)).map((x) => x.label);
 export interface Interview {
   summary: string;
   /** 取り込んだファイル名（貼り付けたときは「貼り付け」） */

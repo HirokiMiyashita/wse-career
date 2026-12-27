@@ -9,6 +9,7 @@ import { diffDays, nextMilestone, progress, today, ymd } from "@/lib/domain/calc
 import { NEXT_PLAN_REF, renewalText } from "@/lib/domain/plan-period";
 import { NextPlanBanner } from "@/components/artist/next-plan-banner";
 import { getArtistOr404 } from "@/server/queries";
+import { getCurrentMember } from "@/server/members";
 import { Button } from "@/components/ui/button";
 import { CareerMap } from "@/components/artist/career-map";
 import { DraftBanner } from "@/components/artist/draft-banner";
@@ -22,6 +23,7 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
   const [artist, artists, projects, approvals, access, trends, h] = await Promise.all([getArtistOr404(id), api.artists.list(), api.projects.list(), api.approvals.list(), api.artists.access({ artistId: id }), api.artists.trends({ artistId: id }), headers()]);
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const origin = `${h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
+  const me = await getCurrentMember();
   const pl = artist.plan;
   const now = today();
   const planApproval = approvals.find((a) => a.kind === "plan" && a.ref !== NEXT_PLAN_REF && a.artistId === id) ?? null;
@@ -79,7 +81,7 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
         )}
         <ReviewButton artist={artist} agenda={buildAgenda(artist, projects, approvals, now)} />
       </section>
-      <ScopeCard scope={pl.scope} />
+      <ScopeCard artistId={id} scope={pl.scope} canEdit={me?.kind === "employee" && me.status !== "disabled"} />
     </>
   );
 }

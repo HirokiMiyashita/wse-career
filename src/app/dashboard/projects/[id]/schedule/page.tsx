@@ -11,5 +11,5 @@ export default async function SchedulePage({ params, searchParams }: { params: P
   const [{ project, artist }, assignees] = await Promise.all([getProjectOr404(id), listAssignees()]);
   if (!project.tasks.length) return <NoPlan projectId={project.id} />;
   const colors = await laneColorsFor(await createClient(), project.templateId);
-  return <ScheduleView project={project} artistName={artist.name} assignees={assignees} now={today()} initialTask={task ?? null} colors={colors} />;
+  return <ScheduleView project={project} artistName={artist.name} scope={artist.plan.scope} assignees={assignees} now={today()} initialTask={task ?? null} colors={colors} />;
 }

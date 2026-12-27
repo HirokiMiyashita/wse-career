@@ -10,7 +10,8 @@ import { PORTFOLIO_SHOW_KEYS, type PortfolioShow } from "@/lib/domain/types";
 type ShowKey = (typeof PORTFOLIO_SHOW_KEYS)[number];
 
 /** ポートフォリオを外部に公開する／やめる。公開中は URL を出す */
-export function PublishBar({ artistId, publishedAt, origin }: { artistId: string; publishedAt?: string; origin: string }) {
+export function PublishBar({ artistId, publishedAt, origin, unconfirmed = [] }: { artistId: string; publishedAt?: string; origin: string; unconfirmed?: string[] }) {
+  const guess = unconfirmed.length ? `AIが推測で埋めた項目が${unconfirmed.length}件、まだ本人に確かめられていません（${unconfirmed.join("、")}）。` : "";
   const { run, pending } = useAction();
   const toast = useToast();
   const [confirm, setConfirm] = useState<"on" | "off" | null>(null);
@@ -37,6 +38,7 @@ export function PublishBar({ artistId, publishedAt, origin }: { artistId: string
             <b className="text-emerald-800">外部に公開中</b>
             <span className="ml-2 text-[12px] text-slate-500">{publishedAt} から</span>
             <div className="mt-0.5 truncate font-mono text-[12.5px] text-slate-700">{url}</div>
+            {guess && <div className="mt-1 text-[12px] font-semibold text-amber-700">{guess}公開ページにそのまま出ています。下の「もとになったインタビュー」で確かめてください。</div>}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={copy}>
@@ -74,7 +76,7 @@ export function PublishBar({ artistId, publishedAt, origin }: { artistId: string
                   キャンセル
                 </Button>
                 <Button disabled={pending} onClick={() => set(confirm === "on")}>
-                  {confirm === "on" ? "公開する" : "公開をやめる"}
+                  {confirm === "on" ? (guess ? "確かめずに公開する" : "公開する") : "公開をやめる"}
                 </Button>
               </div>
             </>
@@ -82,6 +84,11 @@ export function PublishBar({ artistId, publishedAt, origin }: { artistId: string
         >
           {confirm === "on" ? (
             <div className="space-y-2 text-[13px] leading-relaxed">
+              {guess && (
+                <p className="rounded-lg bg-amber-50 px-3 py-2.5 font-semibold text-amber-900">
+                  {guess}このまま公開すると、推測の内容が本人の言葉として外に出ます。先に本人に確かめるか、内容を直してください。
+                </p>
+              )}
               <p>URLを知っている人なら、誰でもログインせずに見られるようになります。</p>
               <p>
                 <b>出るもの：</b>名前・活動内容・キャッチコピーと見た目・何のために音楽をやっているか・核・なりたい姿・大切にしていること・キーワード、載せると決めた Chartmetric の情報（月間リスナー・再生数・作品・プレイリスト）

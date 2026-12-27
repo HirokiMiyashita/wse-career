@@ -2,6 +2,7 @@ import { currentStep, formatNow, isLate, pillarProgress, progress } from "./calc
 import { newPlaylists, playlistText } from "./audience";
 import { kpiUpdates } from "./chartmetric";
 import { renewalText } from "./plan-period";
+import { stepEndMonths, stepGoalStatus, stepGoalStatusText } from "./step-goals";
 import { PHASES } from "./constants";
 import type { Approval, Artist, Project } from "./types";
 
@@ -32,6 +33,14 @@ export function buildAgenda(artist: Artist, projects: Project[], approvals: Appr
   pl.pillars.forEach((p) =>
     items.push(`柱「${p.name}」の進み具合：${Math.round(pillarProgress(p) * 100)}%（${p.kpis.map((k) => `${k.label} ${formatNow(k)}`).join("、")}）`),
   );
+  // いまの時期の終わりの目標（途中の目標を決めているときだけ）に対して、どこまで来ているか
+  const here = currentStep(pl.steps, now);
+  const status = stepGoalStatus(pl.steps, pl.pillars, here);
+  if (status.length) {
+    const end = stepEndMonths(pl.steps, parseInt(pl.horizon))[here];
+    const until = end ? `${Number(end.slice(0, 4))}年${Number(end.slice(5))}月末まで` : "この時期の終わりまで";
+    items.push(`いまの時期（${pl.steps[here].label}）の目標に対して（${until}）：${status.map(stepGoalStatusText).join("、")}`);
+  }
   const updates = kpiUpdates(pl);
   if (updates.length) items.push(`Chartmetric の値と違う指標：${updates.map((u) => `${u.label} ${u.from} → ${u.to}`).join("、")}`);
   const fresh = newPlaylists(pl, now);

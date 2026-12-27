@@ -5,7 +5,8 @@ import { useState } from "react";
 import { client } from "@/lib/orpc/client";
 import { isLate, md, taskInfo } from "@/lib/domain/calc";
 import { BOARD_COLUMNS, PEOPLE, TASK_STATUSES, WORKSTREAMS, WS_NAME, isExternalExec, personName } from "@/lib/domain/constants";
-import type { Project, Task, TaskStatus } from "@/lib/domain/types";
+import { scopeNote, scopeNoteLabel } from "@/lib/domain/scope-check";
+import type { Project, ScopeLevel, Task, TaskStatus } from "@/lib/domain/types";
 import { Modal, Sheet } from "@/components/app/overlay";
 import { Note, Pill, Tag, TaskStatusPill, statusTone } from "@/components/app/ui";
 import { useAction } from "@/components/app/use-action";
@@ -24,7 +25,21 @@ function ExecTag({ exec, artistName }: { exec: string; artistName: string }) {
 }
 
 /** タスク：ボード（ドラッグで状態変更）と流れ別リスト、詳細パネル（その場で編集） */
-export function TaskBoard({ project, artistName, assignees, now, initialTask }: { project: Project; artistName: string; assignees: Assignee[]; now: string; initialTask: string | null }) {
+type Scope = Record<string, ScopeLevel> | null;
+
+/** 業務範囲の注意のタグ。担当外の業務を WS が実行することになっているときは、目立つ色にする */
+function ScopeTag({ task, scope, long }: { task: Task; scope: Scope; long?: boolean }) {
+  const n = scopeNote(task, scope);
+  if (!n) return null;
+  return (
+    <Tag variant="dashed" className={n.conflict ? "border-amber-400 bg-amber-50 text-amber-800" : undefined}>
+      {scopeNoteLabel(n)}
+      {long && (n.item ? `：${n.item}` : "（WSの標準業務外）")}
+    </Tag>
+  );
+}
+
+export function TaskBoard({ project, artistName, scope, assignees, now, initialTask }: { project: Project; artistName: string; scope: Scope; assignees: Assignee[]; now: string; initialTask: string | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const [view, setView] = useState<"board" | "list">("board");
@@ -150,7 +165,7 @@ export function TaskBoard({ project, artistName, assignees, now, initialTask }: 
                     return (
                       <tr key={t.id} onClick={() => openTask(t.id)} className="cursor-pointer border-b border-slate-100 hover:bg-slate-50">
                         <td className="px-3.5 py-2.5">
-                          <b>{t.title}</b> {t.group && <Tag variant="primary">まとめて実施</Tag>} {t.scope && <Tag variant="dashed">個別協議</Tag>}
+                          <b>{t.title}</b> {t.group && <Tag variant="primary">まとめて実施</Tag>} <ScopeTag task={t} scope={scope} />
                         </td>
                         <td className={cn("whitespace-nowrap px-3.5 py-2.5 text-xs", !t.assignee && "text-amber-700")}>{owner(t.assignee) ?? "未割当"}</td>
                         <td className="px-3.5 py-2.5">
@@ -172,16 +187,16 @@ export function TaskBoard({ project, artistName, assignees, now, initialTask }: 
         </div>
       )}
 
-      <TaskSheet project={project} artistName={artistName} assignees={assignees} now={now} task={open} onOpen={openTask} />
+      <TaskSheet project={project} artistName={artistName} scope={scope} assignees={assignees} now={now} task={open} onOpen={openTask} />
     </>
   );
 }
 
 /** タスクの詳細を右に開くペイン（タスク画面・スケジュール画面で共通） */
-export function TaskSheet({ project, artistName, assignees, now, task, onOpen, modal = true }: { project: Project; artistName: string; assignees: Assignee[]; now: string; task: Task | null; onOpen: (id: string | null) => void; modal?: boolean }) {
+export function TaskSheet({ project, artistName, scope = null, assignees, now, task, onOpen, modal = true }: { project: Project; artistName: string; scope?: Scope; assignees: Assignee[]; now: string; task: Task | null; onOpen: (id: string | null) => void; modal?: boolean }) {
   return (
     <Sheet open={!!task} onClose={() => onOpen(null)} modal={modal}>
-      {task && <TaskDetail key={task.id} project={project} task={task} artistName={artistName} assignees={assignees} now={now} onOpen={onOpen} />}
+      {task && <TaskDetail key={task.id} project={project} task={task} artistName={artistName} scope={scope} assignees={assignees} now={now} onOpen={onOpen} />}
     </Sheet>
   );
 }
@@ -193,7 +208,8 @@ const FIELDS: { key: "trigger" | "doneWhen" | "affects" | "onChange"; label: str
   { key: "onChange", label: "変更があったときの対応" },
 ];
 
-function TaskDetail({ project, task: t, artistName, assignees, now, onOpen }: { project: Project; task: Task; artistName: string; assignees: Assignee[]; now: string; onOpen: (id: string | null) => void }) {
+function TaskDetail({ project, task: t, artistName, scope, assignees, now, onOpen }: { project: Project; task: Task; artistName: string; scope: Scope; assignees: Assignee[]; now: string; onOpen: (id: string | null) => void }) {
+  const sn = scopeNote(t, scope);
   const { run } = useAction();
   const info = taskInfo(t);
   const save = (patch: Partial<Pick<Task, "title" | "status" | "assignee" | "exec" | "approver" | "start" | "due" | "trigger" | "doneWhen" | "affects" | "onChange">>) =>
@@ -229,7 +245,7 @@ function TaskDetail({ project, task: t, artistName, assignees, now, onOpen }: { 
         <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
           {isLate(t, now) && <Pill tone="late">遅れ</Pill>}
           {t.group && <Tag variant="primary">まとめて実施：{group.length + 1}件を同日に</Tag>}
-          {t.scope && <Tag variant="dashed">個別協議（WSの標準業務外）</Tag>}
+          <ScopeTag task={t} scope={scope} long />
           <span className={cn("ml-auto text-[11.5px]", info.missing ? "text-red-600" : "text-muted-foreground")}>必要情報 {info.filled}/8</span>
         </div>
       </div>
@@ -273,6 +289,19 @@ function TaskDetail({ project, task: t, artistName, assignees, now, onOpen }: { 
             </select>
           </Row>
         </div>
+        {sn && (
+          <Note tone={sn.conflict ? "warn" : "default"} className="mb-2.5">
+            {sn.conflict ? (
+              <>
+                <b>WSの担当外の業務です。</b>このアーティストの業務範囲では「{sn.item}」は原則担当しません。実行を本人か外部に変えるか、WSが行う場合は条件を本人と個別に決めてください。
+              </>
+            ) : sn.item ? (
+              <>このアーティストの業務範囲では「{sn.item}」は個別協議です。WSが関わる範囲と条件を、本人と決めてから進めてください。</>
+            ) : (
+              <>WSの標準業務の外の作業です。WSが関わる範囲と条件を、本人と決めてから進めてください。</>
+            )}
+          </Note>
+        )}
         <div className="grid grid-cols-2 gap-2.5">
           <Row label="開始">
             <input type="date" className={input} defaultValue={t.start} onBlur={(e) => e.target.value && e.target.value !== t.start && moveDates(e.target.value, e.target.value > t.due ? e.target.value : t.due)} />

@@ -8,5 +8,5 @@ export default async function TasksPage({ params, searchParams }: { params: Prom
   const [{ id }, { task }] = await Promise.all([params, searchParams]);
   const [{ project, artist }, assignees] = await Promise.all([getProjectOr404(id), listAssignees()]);
   if (!project.tasks.length) return <NoPlan projectId={project.id} />;
-  return <TaskBoard project={project} artistName={artist.name} assignees={assignees} now={today()} initialTask={task ?? null} />;
+  return <TaskBoard project={project} artistName={artist.name} scope={artist.plan.scope} assignees={assignees} now={today()} initialTask={task ?? null} />;
 }

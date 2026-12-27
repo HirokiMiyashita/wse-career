@@ -8,17 +8,38 @@ import { Button } from "@/components/ui/button";
 
 export type InterviewResult = Awaited<ReturnType<typeof client.artists.readInterview>>;
 
-/** AI が推測で埋めた項目の一覧。本人が語ったことと区別して、確かめてもらう */
-export function InferredNote({ items, className }: { items?: InterviewInference[]; className?: string }) {
+/**
+ * AI が推測で埋めた項目の一覧。本人が語ったことと区別して、確かめてもらう。
+ * onConfirm を渡すと、項目ごとに「本人に確かめた」を記録できる（確かめた項目は一覧から外れる）。
+ */
+export function InferredNote({ items, className, onConfirm, pending }: { items?: InterviewInference[]; className?: string; onConfirm?: (labels: string[]) => void; pending?: boolean }) {
   if (!items?.length) return null;
+  const open = items.filter((x) => !x.confirmedAt);
+  const done = items.length - open.length;
+  if (!open.length) return <div className={`text-[12px] text-slate-500 ${className ?? ""}`}>AIが推測で埋めた{done}項目は、本人に確認済みです。</div>;
+  const btn = "shrink-0 rounded-md border border-amber-300 bg-white px-2 py-0.5 text-[11.5px] font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50";
   return (
     <div className={`rounded-lg bg-amber-50 px-3 py-2.5 text-[12.5px] leading-relaxed text-amber-900 ${className ?? ""}`}>
-      <b>AIが推測で埋めた項目（{items.length}）</b>
-      <div>インタビューで本人が直接は語っていないため、ほかの回答から推測しました。本人に確かめてから使ってください。</div>
-      <ul className="mt-1 list-disc pl-5">
-        {items.map((x) => (
-          <li key={x.label}>
-            <b>{x.label}</b>：{x.basis}
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <b>AIが推測で埋めた項目（{open.length}）</b>
+        {onConfirm && open.length > 1 && (
+          <button type="button" className={btn} disabled={pending} onClick={() => onConfirm(open.map((x) => x.label))}>
+            すべて本人に確かめた
+          </button>
+        )}
+      </div>
+      <div>インタビューで本人が直接は語っていないため、ほかの回答から推測しました。本人に確かめてから使ってください。{done > 0 && `（ほかに${done}項目は確認済み）`}</div>
+      <ul className="mt-1 space-y-1">
+        {open.map((x) => (
+          <li key={x.label} className="flex items-start gap-2">
+            <span className="min-w-0 flex-1">
+              ・<b>{x.label}</b>：{x.basis}
+            </span>
+            {onConfirm && (
+              <button type="button" className={btn} disabled={pending} onClick={() => onConfirm([x.label])}>
+                本人に確かめた
+              </button>
+            )}
           </li>
         ))}
       </ul>

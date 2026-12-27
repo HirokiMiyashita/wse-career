@@ -40,7 +40,7 @@ function statedNumbers(raw: InterviewDraft["numbers"]): { field: StatedField; va
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const scopeLevel = z.enum(["提供", "個別協議", "担当外"]);
-const interviewSchema = z.object({ summary: z.string(), source: z.string(), inferred: z.array(z.object({ label: z.string().max(40), basis: z.string().max(400) })).max(8).optional() });
+const interviewSchema = z.object({ summary: z.string(), source: z.string(), inferred: z.array(z.object({ label: z.string().max(40), basis: z.string().max(400), confirmedAt: z.string().optional() })).max(8).optional() });
 const portfolioSchema = z.object({ core: z.string(), persona: z.string(), values: z.array(z.string()), keywords: z.array(z.string()) });
 const hex = z.string().refine(isHex, "色は #RRGGBB で指定してください");
 const designSchema = z.object({
@@ -437,6 +437,25 @@ export const artistsRouter = {
   }),
 
   /** プランの見直し：目指す姿・柱・ステップ・期限を変える。確定済みのプランは下書きに戻し、本人＋WSの合意を取り直す */
+  /** AI が推測で埋めた項目を、本人に確かめたものとして記録する */
+  confirmInferred: employeeProcedure.input(z.object({ artistId: z.string(), labels: z.array(z.string()).min(1) })).handler(({ input, context }) =>
+    mutateArtist(context.supabase, input.artistId, (a) => {
+      a.plan.interview?.inferred?.forEach((x) => {
+        if (input.labels.includes(x.label) && !x.confirmedAt) x.confirmedAt = today();
+      });
+      return { ok: true };
+    }),
+  ),
+
+  /** WS の業務範囲を変える（契約の内容なので、合意の取り直しは要らない）。項目は増やさず、いまある項目の扱いだけを変える */
+  updateScope: employeeProcedure.input(z.object({ artistId: z.string(), scope: z.record(z.string(), scopeLevel) })).handler(({ input, context }) =>
+    mutateArtist(context.supabase, input.artistId, (a) => {
+      const cur = a.plan.scope ?? {};
+      a.plan.scope = Object.fromEntries(Object.keys(cur).map((k) => [k, input.scope[k] ?? cur[k]]));
+      return { ok: true };
+    }),
+  ),
+
   updatePlan: authedProcedure
     .input(
       z.object({

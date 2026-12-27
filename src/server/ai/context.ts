@@ -5,6 +5,7 @@ import { DEAL_STAGES, PHASES, WS_NAME, type Benchmarks } from "@/lib/domain/cons
 import { countryShares, domesticAreas, playlistText, sharePct } from "@/lib/domain/audience";
 import { currentAudience, effectText, RELEASE_LABEL, topTracks, type Audience } from "@/lib/domain/chartmetric";
 import { monthlyTargets } from "@/lib/domain/growth";
+import { scopeNote } from "@/lib/domain/scope-check";
 import { stepGoalLines } from "@/lib/domain/step-goals";
 import { METRICS, monthly, type MetricSeries } from "@/lib/domain/metrics";
 import { renewalText, verdictText } from "@/lib/domain/plan-period";
@@ -91,11 +92,24 @@ function artistDetail(a: Artist, series: MetricSeries[], deals: Deal[], trends: 
     ]),
     section("終わったプランの結果", (pl.past ?? []).slice(0, 2).map((x) => `- ${x.horizon}まで「${x.vision}」：${x.pillars.flatMap((p) => p.kpis).map(verdictText).join("、")}。できたこと：${x.review.good.join("／") || "—"}。課題：${x.review.issues.join("／") || "—"}。次に活かすこと：${x.review.next.join("／") || "—"}`)),
     section("最近のレビュー", pl.reviews.slice(0, 3).map((r) => `- ${r.date} ${r.kind}：${r.summary}。決めたこと：${r.decisions.join("、")}`)),
+    section(
+      "WSの業務範囲（このアーティストとの契約。書いていない業務は標準で提供）",
+      pl.scope
+        ? (["個別協議", "担当外"] as const).flatMap((lv) => {
+            const items = Object.entries(pl.scope!).filter(([, v]) => v === lv).map(([k]) => k);
+            return items.length ? [`- ${lv === "個別協議" ? "個別に協議する業務" : "原則担当しない業務"}：${items.join("、")}`] : [];
+          })
+        : [],
+    ),
     section("案件", deals.slice(0, 15).map((d) => `- ${d.date}「${d.title}」${DEAL_STAGES[d.stage] ?? ""}・${d.fee}・次：${d.next}${d.sensitive ? "（本人と協議が必要）" : ""}`)),
   ]);
 }
 
-function projectDetail(p: Project, now: string, bm: Benchmarks, audience: Audience | null) {
+function projectDetail(p: Project, now: string, bm: Benchmarks, audience: Audience | null, scope: Artist["plan"]["scope"]) {
+  const scopeText = (t: Project["tasks"][number]) => {
+    const n = scopeNote(t, scope);
+    return n ? (n.conflict ? `、WSの担当外の業務（${n.item}）だが実行がWSになっている` : `、個別協議${n.item ? `（${n.item}）` : ""}`) : "";
+  };
   const m = p.model;
   const c = calcModel(p, bm);
   const late = p.tasks.filter((t) => isLate(t, now));
@@ -112,7 +126,7 @@ function projectDetail(p: Project, now: string, bm: Benchmarks, audience: Audien
     section("計画チェック", planChecks(p, now, bm, audience).map((x) => `- ${x.text}`)),
     section("主な予定", p.milestones.map((x) => `- ${x.date} ${x.label}`)),
     section("遅れているタスク", late.map((t) => `- 「${t.title}」期限 ${t.due}（${diffDays(t.due, now)}日超過）・${t.status}。影響する仕事：${t.affects || "未設定"}。後ろにつながるタスク：${successors(p, { taskId: t.id }).map((x) => x.title).slice(0, 8).join("、") || "なし"}`)),
-    section("タスク", p.tasks.map((t) => `- [${t.status}] ${t.title}（${WS_NAME[t.ws]}、${t.start}〜${t.due}${t.assignee ? "" : "、担当なし"}）`)),
+    section("タスク", p.tasks.map((t) => `- [${t.status}] ${t.title}（${WS_NAME[t.ws]}、${t.start}〜${t.due}${t.assignee ? "" : "、担当なし"}${scopeText(t)}）`)),
     section("予算", p.budget.map((b) => `- ${b.category}・${b.item}：予算${b.plan === null ? "未確定" : `${fmt(b.plan)}円`}、確定${b.committed === null ? "—" : `${fmt(b.committed)}円`}、支払済${b.paid === null ? "—" : `${fmt(b.paid)}円`}`)),
     section("最近の変更", p.changes.slice(0, 8).map((x) => `- ${x.date} ${x.title}（${x.status}、費用${fmt(x.cost)}円、${x.days}日）`)),
     p.review ? section("振り返り", [...p.review.kpis.map((k) => `- ${k.label}：目標${k.target} 結果${k.result} ${k.verdict}`), `- よかった：${p.review.good.join("、")}`, `- 課題：${p.review.issues.join("、")}`]) : "",
@@ -161,7 +175,7 @@ export async function loadAiData(sb: SupabaseClient, by: { artistId?: string; pr
     section("過去の振り返り（ナレッジ）", knowledge.slice(0, 30).map((k) => knowledgeLine(k, artists))),
     "※「詳しく」がないアーティスト・企画は、上の一覧の要約だけを渡しています。細かい数字は「データにない」のではなく、この相談に含まれていないだけです。名前を挙げて質問するか、その画面を開けば答えられます。",
     ...details.map((d) => d.text),
-    ...projectsIn.map((p) => projectDetail(p, now, bm, details.find((d) => d.id === p.artistId)?.audience ?? null)),
+    ...projectsIn.map((p) => projectDetail(p, now, bm, details.find((d) => d.id === p.artistId)?.audience ?? null, artists.find((a) => a.id === p.artistId)?.plan.scope ?? null)),
   ]);
   return { text, artists, projects, artist, project, bm };
 }

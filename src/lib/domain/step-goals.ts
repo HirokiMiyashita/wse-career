@@ -2,7 +2,7 @@
  * ステップごとの数字の目標（その時期の終わりに、柱の指標がどこまで来ているか）。
  * 期限の目標は柱が持ち、途中の時期の目標はステップが持つ。案はここで計算し、人が直して決める。
  */
-import { formatKpi, stepStart } from "./calc";
+import { fmt, formatKpi, stepStart } from "./calc";
 import { monthlyTargets, type ListenersPath } from "./growth";
 import { isListenersKpi, type Kpi, type PillarKey, type Step, type StepGoal } from "./types";
 
@@ -79,6 +79,41 @@ export function stepGoalLines(steps: Pick<Step, "goals">[], pillars: { id: Pilla
     }),
   );
 }
+
+export interface StepGoalStatus {
+  pillar: PillarKey;
+  label: string;
+  unit: string;
+  /** いまの値。まだ分からなければ null */
+  now: number | null;
+  goal: number;
+  reached: boolean;
+  /** 目標までの残り（届いていれば 0） */
+  left: number;
+}
+/**
+ * i 番目のステップの終わりの目標に対して、いまどこまで来ているか。
+ * 途中の時期の目標を決めている指標だけを返す（最後のステップは柱の進み具合で見るので、空を返す）。
+ * 策定時の値より小さい目標（数を減らす目標）は、目標以下になったら届いたとみなす。
+ */
+export function stepGoalStatus(steps: Pick<Step, "goals">[], pillars: { id: PillarKey; kpis: Pick<Kpi, "label" | "base" | "now" | "target" | "unit" | "unset">[] }[], i: number): StepGoalStatus[] {
+  if (i < 0 || i >= steps.length - 1) return [];
+  return pillars.flatMap((p) =>
+    p.kpis.flatMap((k): StepGoalStatus[] => {
+      const goal = steps[i]?.goals?.find((g) => g.pillar === p.id && g.label === k.label)?.value;
+      if (goal === undefined) return [];
+      if (k.unset) return [{ pillar: p.id, label: k.label, unit: k.unit, now: null, goal, reached: false, left: 0 }];
+      const down = goal < k.base;
+      const reached = down ? k.now <= goal : k.now >= goal;
+      return [{ pillar: p.id, label: k.label, unit: k.unit, now: k.now, goal, reached, left: reached ? 0 : Math.abs(goal - k.now) }];
+    }),
+  );
+}
+/** 残りの表示（「5,700人」）。収支の「+」は付けない */
+export const leftText = (s: Pick<StepGoalStatus, "left" | "unit">) => `${fmt(s.left)}${s.unit}`;
+/** 「月間リスナー 98,000人（目標 103,700人・あと5,700人）」の形 */
+export const stepGoalStatusText = (s: StepGoalStatus) =>
+  s.now === null ? `${s.label} 未入力（目標 ${formatKpi(s.goal, s.unit)}）` : `${s.label} ${formatKpi(s.now, s.unit)}（目標 ${formatKpi(s.goal, s.unit)}・${s.reached ? "達成" : `あと${leftText(s)}`}）`;
 
 /** いまある指標の分だけを残す（指標の名前を変えたり外したりしたもの・最後のステップの分は捨てる） */
 export function cleanGoals(steps: Step[], pillars: { id: PillarKey; kpis: Pick<Kpi, "label">[] }[]): Step[] {
