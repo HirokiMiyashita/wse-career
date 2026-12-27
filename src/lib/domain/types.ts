@@ -160,6 +160,8 @@ export interface Portfolio {
   updatedAt: string;
   /** ページの見た目。AI が本人の言葉から案を出し、人が選んで保存したもの */
   design?: PortfolioDesign;
+  /** 外部に公開した日（YYYY-MM-DD）。あるあいだだけ /p/{アーティストのid} で誰でも見られる */
+  publishedAt?: string;
 }
 export interface PortfolioDesign {
   /** 一番大きく出すキャッチコピー */

@@ -216,6 +216,8 @@ export const artistsRouter = {
           keywords: clean(input.portfolio.keywords),
           updatedAt: today(),
           ...(design && { design: tagline ? { ...design, tagline } : design }),
+          // 公開中かどうかも引き継ぐ（公開ページは保存した内容ですぐ変わる）
+          ...(a.plan.portfolio?.publishedAt && { publishedAt: a.plan.portfolio.publishedAt }),
         };
         if (input.interview) a.plan.interview = { ...input.interview, recordedAt: today() };
         return { ok: true };
@@ -232,6 +234,17 @@ export const artistsRouter = {
     if (!draft.tagline || !isHex(draft.bg) || !isHex(draft.accent)) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "AIの案をうまく受け取れませんでした。もう一度試してください" });
     return draft;
   }),
+
+  /** ポートフォリオを外部に公開する／公開をやめる。公開ページに出るのは、ポートフォリオの内容と見た目だけ（インタビューの要約や計画は出さない） */
+  setPortfolioPublished: employeeProcedure.input(z.object({ artistId: z.string(), published: z.boolean() })).handler(({ input, context }) =>
+    mutateArtist(context.supabase, input.artistId, (a) => {
+      const pf = a.plan.portfolio;
+      if (!pf) throw new ORPCError("BAD_REQUEST", { message: "先にポートフォリオの内容を入れてください" });
+      if (input.published) pf.publishedAt = today();
+      else delete pf.publishedAt;
+      return { ok: true };
+    }),
+  ),
 
   /** 選んだ見た目を保存する。null で見た目を外して、もとの表示に戻す */
   saveDesign: employeeProcedure.input(z.object({ artistId: z.string(), design: designSchema.nullable() })).handler(({ input, context }) =>

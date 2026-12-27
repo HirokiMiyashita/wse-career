@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { client } from "@/lib/orpc/client";
-import { inkOn, readableOn } from "@/lib/domain/color";
 import type { Artist, PortfolioDesign } from "@/lib/domain/types";
 import { Modal, useToast } from "@/components/app/overlay";
 import { Note } from "@/components/app/ui";
@@ -10,7 +9,8 @@ import { useAction } from "@/components/app/use-action";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { InterviewImport, type InterviewResult } from "./interview-import";
-import { HEADING_FONT } from "./portfolio-fonts";
+import { PortfolioLanding, portfolioContent } from "./portfolio-landing";
+import { PublishBar } from "./portfolio-publish";
 
 const ta = "w-full rounded-lg border bg-white px-3 py-2 text-sm leading-relaxed outline-none focus:border-primary";
 
@@ -28,7 +28,7 @@ interface Draft {
 const lines = (s: string) => s.split(/\n|、|,/).map((x) => x.trim()).filter(Boolean);
 
 /** ポートフォリオ（何のために音楽をやっているか・核・なりたい姿・大切にしていること・キーワード）を、外に見せる1枚もののページとして出す */
-export function PortfolioView({ artist }: { artist: Artist }) {
+export function PortfolioView({ artist, canPublish, origin }: { artist: Artist; canPublish: boolean; origin: string }) {
   const pl = artist.plan;
   const pf = pl.portfolio;
   const toast = useToast();
@@ -72,6 +72,8 @@ export function PortfolioView({ artist }: { artist: Artist }) {
         </div>
       </div>
 
+      {canPublish && pf && <PublishBar artistId={artist.id} publishedAt={pf.publishedAt} origin={origin} />}
+
       {preview && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
           <div className="min-w-0 flex-1 text-[13px]">
@@ -105,7 +107,7 @@ export function PortfolioView({ artist }: { artist: Artist }) {
         </section>
       ) : (
         <>
-          <Landing artist={artist} design={preview ?? pf?.design} />
+          <PortfolioLanding content={portfolioContent(artist)} design={preview ?? pf?.design} />
           {pf?.design && !preview && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[12px] text-muted-foreground">
               <span>デザインの理由（AI）：{pf.design.reason}</span>
@@ -114,6 +116,18 @@ export function PortfolioView({ artist }: { artist: Artist }) {
               </button>
             </div>
           )}
+          <details className="group mt-4 rounded-2xl border bg-card px-6 py-4 shadow-xs md:px-10">
+            <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-[13px]">
+              <span className="font-semibold">もとになったインタビュー（社内だけ。公開ページには出ません）</span>
+              <span className="text-[11.5px] text-muted-foreground">
+                {pl.interview ? `${pl.interview.source} ・ ${pl.interview.recordedAt}` : "まだ取り込んでいません"}
+                {pf && ` ／ 更新：${pf.updatedAt}`}
+                {pl.interview && <span className="ml-2 group-open:hidden">開く</span>}
+                {pl.interview && <span className="ml-2 hidden group-open:inline">閉じる</span>}
+              </span>
+            </summary>
+            {pl.interview && <div className="mt-3 max-w-[52rem] whitespace-pre-wrap text-[13.5px] leading-loose text-slate-600">{pl.interview.summary}</div>}
+          </details>
         </>
       )}
 
@@ -131,142 +145,6 @@ export function PortfolioView({ artist }: { artist: Artist }) {
       )}
       {draft && <PortfolioEditor artist={artist} initial={draft} hasDesign={!!pf?.design} onClose={() => setDraft(null)} />}
     </>
-  );
-}
-
-/** 1枚もののページ。見た目（design）が決めてあればその色・書体・キャッチコピーで、なければアーティスト色の既定の見た目で出す */
-function Landing({ artist, design }: { artist: Artist; design?: PortfolioDesign }) {
-  const pl = artist.plan;
-  const pf = pl.portfolio;
-  // 色は AI の指定をそのまま使わず、文字が読める組み合わせだけを通す
-  const bg = design?.bg ?? "#020617";
-  const ink = inkOn(bg);
-  const glow = design?.accent ?? artist.color;
-  const onHero = design ? readableOn(bg, [design.accent], ink) : `color-mix(in oklab, ${artist.color} 55%, white)`;
-  const onCard = design ? readableOn("#ffffff", [design.accent, design.bg], "#0f172a") : artist.color;
-  const faint = (pct: number) => `color-mix(in oklab, ${ink} ${pct}%, transparent)`;
-  const heading = HEADING_FONT[design?.font ?? "gothic"];
-  const hero = design?.hero ?? "glow";
-  const center = design?.align === "center";
-  const blank = <span className="text-slate-400">未入力</span>;
-  return (
-    <div className="grid gap-4">
-      <section className="relative overflow-hidden rounded-2xl" style={{ backgroundColor: bg, color: ink }}>
-        {hero === "glow" && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0"
-            style={{ background: `radial-gradient(60% 90% at 88% 0%, color-mix(in oklab, ${glow} 70%, transparent), transparent 70%), radial-gradient(45% 70% at 0% 100%, color-mix(in oklab, ${glow} 35%, transparent), transparent 70%)` }}
-          />
-        )}
-        {hero === "grid" && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0"
-            style={{ backgroundImage: `linear-gradient(${faint(9)} 1px, transparent 1px), linear-gradient(90deg, ${faint(9)} 1px, transparent 1px)`, backgroundSize: "56px 56px" }}
-          />
-        )}
-        {hero === "flat" && <div aria-hidden className="absolute inset-x-0 top-0 h-2" style={{ backgroundColor: glow }} />}
-        <div className={cn("relative px-6 pb-10 pt-12 md:px-12 md:pb-14 md:pt-20", center && "text-center")}>
-          {design ? (
-            <>
-              <div className="text-[13px] tracking-[0.12em]">
-                <b>{artist.name}</b>
-                <span style={{ color: faint(60) }}> ・ {artist.role}</span>
-              </div>
-              <h2 className={cn("mt-5 text-balance text-[clamp(34px,6.6vw,84px)] leading-[1.18]", heading)}>{design.tagline}</h2>
-            </>
-          ) : (
-            <>
-              <div className="text-[12px] font-semibold tracking-[0.18em]" style={{ color: faint(60) }}>
-                {artist.role}
-              </div>
-              <h2 className="mt-3 text-[clamp(40px,7.5vw,96px)] font-black leading-[1.02] tracking-tight">{artist.name}</h2>
-            </>
-          )}
-          <div className={cn("mt-10 flex items-center gap-3 text-[12px] font-bold tracking-[0.12em] md:mt-14", center && "justify-center")} style={{ color: onHero }}>
-            <span className="h-px w-8 bg-current" />
-            何のために音楽をやっているか
-            {center && <span className="h-px w-8 bg-current" />}
-          </div>
-          <p className={cn("mt-4 max-w-[46rem] text-[clamp(18px,2.1vw,26px)] font-bold leading-[1.65] tracking-tight", center && "mx-auto")}>{pl.purpose || <span style={{ color: faint(40) }}>未入力</span>}</p>
-        </div>
-        {!!pf?.keywords.length && (
-          <div className="relative overflow-hidden border-t py-4" style={{ borderColor: faint(12) }}>
-            <div className="portfolio-marquee flex w-max">
-              {[0, 1].map((n) => (
-                <div key={n} aria-hidden={n === 1} className="flex shrink-0 items-center">
-                  {pf.keywords.map((k, i) => (
-                    <span key={k} className={cn("flex items-center whitespace-nowrap text-[clamp(18px,2.4vw,30px)]", heading)}>
-                      <span style={i % 2 ? { color: onHero } : undefined}>{k}</span>
-                      <span className="mx-5 size-1.5 rounded-full" style={{ backgroundColor: faint(30) }} />
-                    </span>
-                  ))}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <Block color={onCard} en="CORE" label="アーティストとしての核">
-          {pf?.core || blank}
-        </Block>
-        <Block color={onCard} en="VISION" label="なりたい人間像・アーティスト像">
-          {pf?.persona || blank}
-        </Block>
-      </div>
-
-      {!!pf?.values.length && (
-        <section className="rounded-2xl border bg-card p-6 shadow-xs md:p-10">
-          <Eyebrow color={onCard} en="VALUES" label="大切にしていること" />
-          <ol className="mt-6 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
-            {pf.values.map((v, i) => (
-              <li key={v} className="flex items-baseline gap-4 border-t py-5">
-                <span className="text-[28px] font-black leading-none tabular-nums" style={{ color: onCard }}>
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <span className={cn("text-[17px] leading-snug", design ? heading : "font-bold")}>{v}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-
-      <details className="group rounded-2xl border bg-card px-6 py-4 shadow-xs md:px-10">
-        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-[13px]">
-          <span className="font-semibold">もとになったインタビュー</span>
-          <span className="text-[11.5px] text-muted-foreground">
-            {pl.interview ? `${pl.interview.source} ・ ${pl.interview.recordedAt}` : "まだ取り込んでいません"}
-            {pf && ` ／ 更新：${pf.updatedAt}`}
-            {pl.interview && <span className="ml-2 group-open:hidden">開く</span>}
-            {pl.interview && <span className="ml-2 hidden group-open:inline">閉じる</span>}
-          </span>
-        </summary>
-        {pl.interview && <div className="mt-3 max-w-[52rem] whitespace-pre-wrap text-[13.5px] leading-loose text-slate-600">{pl.interview.summary}</div>}
-      </details>
-    </div>
-  );
-}
-
-function Eyebrow({ color, en, label }: { color: string; en: string; label: string }) {
-  return (
-    <div className="flex items-baseline gap-3">
-      <span className="text-[12px] font-black tracking-[0.2em]" style={{ color }}>
-        {en}
-      </span>
-      <span className="text-[12.5px] font-semibold text-muted-foreground">{label}</span>
-    </div>
-  );
-}
-
-function Block({ color, en, label, children }: { color: string; en: string; label: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-2xl border bg-card p-6 shadow-xs md:p-10">
-      <Eyebrow color={color} en={en} label={label} />
-      <p className="mt-5 text-[16px] font-medium leading-[2]">{children}</p>
-    </section>
   );
 }
 

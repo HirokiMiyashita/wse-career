@@ -1,0 +1,209 @@
+import { inkOn, readableOn } from "@/lib/domain/color";
+import type { Artist, PortfolioDesign } from "@/lib/domain/types";
+import { cn } from "@/lib/utils";
+import { HEADING_FONT } from "./portfolio-fonts";
+
+/**
+ * ポートフォリオのページに出す内容。外部に公開するページにもこれだけを渡す
+ * （インタビューの要約・計画・数字は入れない）。
+ */
+export interface PortfolioContent {
+  name: string;
+  role: string;
+  color: string;
+  purpose: string;
+  core: string;
+  persona: string;
+  values: string[];
+  keywords: string[];
+}
+
+export const portfolioContent = (artist: Pick<Artist, "name" | "role" | "color" | "plan">): PortfolioContent => {
+  const pf = artist.plan.portfolio;
+  return {
+    name: artist.name,
+    role: artist.role,
+    color: artist.color,
+    purpose: artist.plan.purpose ?? "",
+    core: pf?.core ?? "",
+    persona: pf?.persona ?? "",
+    values: pf?.values ?? [],
+    keywords: pf?.keywords ?? [],
+  };
+};
+
+/**
+ * 1枚もののページ。見た目（design）が決めてあればその色・書体・キャッチコピーで、なければアーティスト色の既定の見た目で出す。
+ * page=true は外部公開用：画面いっぱいに出し、未入力の項目は出さない。
+ */
+export function PortfolioLanding({ content: c, design, page = false }: { content: PortfolioContent; design?: PortfolioDesign; page?: boolean }) {
+  // 色は AI の指定をそのまま使わず、文字が読める組み合わせだけを通す
+  const bg = design?.bg ?? "#020617";
+  const ink = inkOn(bg);
+  const glow = design?.accent ?? c.color;
+  const onHero = design ? readableOn(bg, [design.accent], ink) : `color-mix(in oklab, ${c.color} 55%, white)`;
+  const onCard = design ? readableOn("#ffffff", [design.accent, design.bg], "#0f172a") : c.color;
+  const faint = (pct: number) => `color-mix(in oklab, ${ink} ${pct}%, transparent)`;
+  const heading = HEADING_FONT[design?.font ?? "gothic"];
+  const hero = design?.hero ?? "glow";
+  const center = design?.align === "center";
+  const blank = <span className="text-slate-400">未入力</span>;
+  const H = page ? "h1" : "h2";
+  const wrap = page ? "mx-auto w-full max-w-6xl px-5 md:px-12" : "";
+
+  const heroSection = (
+    <section className={cn("relative overflow-hidden", page ? "flex min-h-[88svh] flex-col" : "rounded-2xl")} style={{ backgroundColor: bg, color: ink }}>
+      {hero === "glow" && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{ background: `radial-gradient(60% 90% at 88% 0%, color-mix(in oklab, ${glow} 70%, transparent), transparent 70%), radial-gradient(45% 70% at 0% 100%, color-mix(in oklab, ${glow} 35%, transparent), transparent 70%)` }}
+        />
+      )}
+      {hero === "grid" && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{ backgroundImage: `linear-gradient(${faint(9)} 1px, transparent 1px), linear-gradient(90deg, ${faint(9)} 1px, transparent 1px)`, backgroundSize: "56px 56px" }}
+        />
+      )}
+      {hero === "flat" && <div aria-hidden className="absolute inset-x-0 top-0 h-2" style={{ backgroundColor: glow }} />}
+      <div className={cn("relative", page ? cn(wrap, "flex flex-1 flex-col pb-12 pt-8 md:pb-16 md:pt-10") : "px-6 pb-10 pt-12 md:px-12 md:pb-14 md:pt-20", center && "text-center")}>
+        {design ? (
+          <>
+            <div className="text-[13px] tracking-[0.12em]">
+              <b>{c.name}</b>
+              {c.role && <span style={{ color: faint(60) }}> ・ {c.role}</span>}
+            </div>
+            <H className={cn("text-balance leading-[1.18]", page ? "mt-auto pt-16 text-[clamp(40px,8vw,112px)]" : "mt-5 text-[clamp(34px,6.6vw,84px)]", heading)}>{design.tagline}</H>
+          </>
+        ) : (
+          <>
+            {c.role && (
+              <div className={cn("text-[12px] font-semibold tracking-[0.18em]", page && "mt-auto pt-16")} style={{ color: faint(60) }}>
+                {c.role}
+              </div>
+            )}
+            <H className={cn("font-black leading-[1.02] tracking-tight", page ? cn("text-[clamp(48px,10vw,140px)]", c.role ? "mt-3" : "mt-auto pt-16") : "mt-3 text-[clamp(40px,7.5vw,96px)]")}>{c.name}</H>
+          </>
+        )}
+        {(c.purpose || !page) && (
+          <>
+            <div className={cn("mt-10 flex items-center gap-3 text-[12px] font-bold tracking-[0.12em] md:mt-14", center && "justify-center")} style={{ color: onHero }}>
+              <span className="h-px w-8 bg-current" />
+              何のために音楽をやっているか
+              {center && <span className="h-px w-8 bg-current" />}
+            </div>
+            <p className={cn("mt-4 max-w-[46rem] text-[clamp(18px,2.1vw,26px)] font-bold leading-[1.65] tracking-tight", center && "mx-auto")}>{c.purpose || <span style={{ color: faint(40) }}>未入力</span>}</p>
+          </>
+        )}
+      </div>
+      {!!c.keywords.length && (
+        <div className="relative overflow-hidden border-t py-4" style={{ borderColor: faint(12) }}>
+          <div className="portfolio-marquee flex w-max">
+            {[0, 1].map((n) => (
+              <div key={n} aria-hidden={n === 1} className="flex shrink-0 items-center">
+                {c.keywords.map((k, i) => (
+                  <span key={k} className={cn("flex items-center whitespace-nowrap text-[clamp(18px,2.4vw,30px)]", heading)}>
+                    <span style={i % 2 ? { color: onHero } : undefined}>{k}</span>
+                    <span className="mx-5 size-1.5 rounded-full" style={{ backgroundColor: faint(30) }} />
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+
+  if (!page) {
+    return (
+      <div className="grid gap-4">
+        {heroSection}
+        <div className="grid gap-4 md:grid-cols-2">
+          <Block color={onCard} en="CORE" label="アーティストとしての核">
+            {c.core || blank}
+          </Block>
+          <Block color={onCard} en="VISION" label="なりたい人間像・アーティスト像">
+            {c.persona || blank}
+          </Block>
+        </div>
+        {!!c.values.length && (
+          <section className="rounded-2xl border bg-card p-6 shadow-xs md:p-10">
+            <Eyebrow color={onCard} en="VALUES" label="大切にしていること" />
+            <Values values={c.values} color={onCard} font={design ? heading : "font-bold"} />
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  // 外部公開用：カードの枠を使わず、罫線と余白で区切る
+  const statements = [
+    { en: "CORE", label: "アーティストとしての核", text: c.core },
+    { en: "VISION", label: "なりたい人間像・アーティスト像", text: c.persona },
+  ].filter((s) => s.text);
+  return (
+    <div className="min-h-svh bg-white text-slate-900">
+      {heroSection}
+      {!!statements.length && (
+        <section className={cn(wrap, "grid gap-12 py-16 md:grid-cols-2 md:gap-16 md:py-24")}>
+          {statements.map((s) => (
+            <div key={s.en} className="border-t-2 pt-6" style={{ borderColor: onCard }}>
+              <Eyebrow color={onCard} en={s.en} label={s.label} />
+              <p className="mt-6 text-[clamp(17px,1.6vw,20px)] font-medium leading-[2]">{s.text}</p>
+            </div>
+          ))}
+        </section>
+      )}
+      {!!c.values.length && (
+        <section className={cn(wrap, "pb-16 md:pb-24", !statements.length && "pt-16 md:pt-24")}>
+          <Eyebrow color={onCard} en="VALUES" label="大切にしていること" />
+          <Values values={c.values} color={onCard} font={design ? heading : "font-bold"} />
+        </section>
+      )}
+      <footer className="border-t">
+        <div className={cn(wrap, "flex flex-wrap items-center justify-between gap-2 py-8 text-[12px] text-slate-500")}>
+          <b className="tracking-[0.12em] text-slate-700">{c.name}</b>
+          <span>Artist Portfolio</span>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+function Values({ values, color, font }: { values: string[]; color: string; font: string }) {
+  return (
+    <ol className="mt-6 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+      {values.map((v, i) => (
+        <li key={v} className="flex items-baseline gap-4 border-t py-5">
+          <span className="text-[28px] font-black leading-none tabular-nums" style={{ color }}>
+            {String(i + 1).padStart(2, "0")}
+          </span>
+          <span className={cn("text-[17px] leading-snug", font)}>{v}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Eyebrow({ color, en, label }: { color: string; en: string; label: string }) {
+  return (
+    <div className="flex items-baseline gap-3">
+      <span className="text-[12px] font-black tracking-[0.2em]" style={{ color }}>
+        {en}
+      </span>
+      <span className="text-[12.5px] font-semibold text-muted-foreground">{label}</span>
+    </div>
+  );
+}
+
+function Block({ color, en, label, children }: { color: string; en: string; label: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border bg-card p-6 shadow-xs md:p-10">
+      <Eyebrow color={color} en={en} label={label} />
+      <p className="mt-5 text-[16px] font-medium leading-[2]">{children}</p>
+    </section>
+  );
+}
