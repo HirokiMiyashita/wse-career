@@ -318,12 +318,12 @@ export async function draftSteps(
     vision: string;
     pillars: { id: "work" | "live" | "fan" | "base"; name: string; goal: string; kpis: string[] }[];
     listenersPath: { date: string; value: number }[];
-    steps: { label: string; text: string }[];
+    steps: { label: string; text: string; goals?: string[] }[];
   },
 ) {
   const r = await ask(
     stepsSchema,
-    [...DRAFT_RULES, "ステップは、現在地から目指す姿までを時期で区切ったものです。前の時期の結果が次の時期の土台になるようにつなげ、最後の時期で目指す姿に届くようにします。本人の不安・課題は、早い時期に手当てしてください。"].join("\n"),
+    [...DRAFT_RULES, "ステップは、現在地から目指す姿までを時期で区切ったものです。前の時期の結果が次の時期の土台になるようにつなげ、最後の時期で目指す姿に届くようにします。本人の不安・課題は、早い時期に手当てしてください。", "時期ごとに「終わりの目標」の数字が決まっているときは、その数字に届くための中身を書いてください。数字を書くなら、その目標と同じ値にし、ほかの数字を作らないでください。"].join("\n"),
     [
       {
         type: "text",
@@ -332,7 +332,7 @@ export async function draftSteps(
           `【${input.horizon}に目指す姿】\n${input.vision}`,
           `【柱と目標】\n${input.pillars.map((p) => `- ${p.name}（id: ${p.id}）：${p.goal}。${p.kpis.join("、")}`).join("\n")}`,
           ...(input.listenersPath.length ? [`【月間リスナーの目標】\n${input.listenersPath.map((x) => `${x.date.slice(0, 4)}年末 ${x.value.toLocaleString("ja-JP")}人`).join("、")}`] : []),
-          `【時期】\n${input.steps.map((s, i) => `${i + 1}. ${s.label}${s.text.trim() ? `（記入済み：${s.text.trim()}）` : ""}`).join("\n")}`,
+          `【時期】\n${input.steps.map((s, i) => `${i + 1}. ${s.label}${s.goals?.length ? `（終わりの目標：${s.goals.join("、")}）` : ""}${s.text.trim() ? `（記入済み：${s.text.trim()}）` : ""}`).join("\n")}`,
           `時期は${input.steps.length}つです。この順番で、ちょうど${input.steps.length}つのステップを書いてください。記入済みの時期は、その内容を前提にしてください。`,
         ].join("\n\n"),
       },

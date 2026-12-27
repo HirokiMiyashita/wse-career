@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { ChartmetricSearch } from "./chartmetric-fetch";
 import { GrowthPicker, type PeerSet } from "./growth-picker";
 import { MonthlyTargets } from "./monthly-targets";
+import { goalKey, goalsFromInputs, proposeStepGoals } from "@/lib/domain/step-goals";
 import { InterviewImport, type InterviewResult } from "./interview-import";
 
 const STEPS = ["基本情報", "現在地", "目指す姿", "柱と指標", "ステップ", "最初の企画と確定"];
@@ -79,6 +80,10 @@ interface StepDraft {
   label: string;
   text: string;
   focus: PillarKey[];
+  /** この時期の終わりの数字の目標（goalKey → 入力中の文字）。最後の時期は持たない（柱の目標そのもの） */
+  goals: Record<string, string>;
+  /** 自動で入れた目標。goals がこのままなら、人が直していないので入れ直してよい */
+  goalsAuto: Record<string, string>;
 }
 interface Form {
   name: string;
@@ -165,7 +170,33 @@ function syncNow(f: Form, horizonYear: number): Form {
 function stepsTemplate(f: Form): StepDraft[] {
   const y = startYear();
   const labels = f.years === 1 ? [`${y}前半`, `${y}後半`] : Array.from({ length: f.years }, (_, i) => String(y + i));
-  return labels.map((label, i) => ({ label, text: "", focus: i === 0 ? ["work", "live"] : i === labels.length - 1 ? ["live", "base"] : ["fan", "live"] }));
+  return labels.map((label, i) => ({ label, text: "", focus: i === 0 ? ["work", "live"] : i === labels.length - 1 ? ["live", "base"] : ["fan", "live"], goals: {}, goalsAuto: {} }));
+}
+/** 柱の目標から、途中の時期の目標の案を入れる。force でなければ、空欄と自動で入れたまま直していない欄だけ */
+function fillStepGoals(f: Form, horizonYear: number, force = false): StepDraft[] | null {
+  if (!f.steps || !f.pillars) return f.steps;
+  const props = proposeStepGoals({
+    pillars: f.pillars.map((p) => ({ id: p.id, kpis: p.kpis.map((k) => ({ ...k, target: k.target === "" ? NaN : num(k.target) })) })),
+    steps: f.steps,
+    horizonYear,
+    path: f.listenersPath,
+    today: today(),
+  });
+  return f.steps.map((s, i) => {
+    const prop = props[i];
+    if (!prop) return { ...s, goals: {}, goalsAuto: {} };
+    const goals: Record<string, string> = {};
+    const goalsAuto: Record<string, string> = {};
+    for (const [key, v] of Object.entries(prop)) {
+      const cur = s.goals[key];
+      const untouched = cur === undefined || cur === "" || cur === s.goalsAuto[key];
+      goals[key] = force || untouched ? String(v) : cur;
+      if (force || untouched) goalsAuto[key] = String(v);
+    }
+    // 案が出せない指標（いまが未入力など）でも、人が入れた値は残す
+    for (const [key, v] of Object.entries(s.goals)) if (!(key in goals) && v !== s.goalsAuto[key]) goals[key] = v;
+    return { ...s, goals, goalsAuto };
+  });
 }
 
 export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultScopeItems() }: { bm?: Benchmarks; scopeItems?: ScopeItem[] }) {
@@ -206,6 +237,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
       if (target >= 3) next = syncNow(next, horizonYear);
       if (target >= 3 && !next.pillars) next = { ...next, pillars: pillarTemplate(next) };
       if (target >= 4 && (!next.steps || next.steps.length !== (next.years === 1 ? 2 : next.years))) next = { ...next, steps: stepsTemplate(next) };
+      if (target >= 4) next = { ...next, steps: fillStepGoals(next, Number(today().slice(0, 4)) + next.years) };
       if (target >= 5 && !next.first.title) next = { ...next, first: { ...next.first, title: `${next.first.types.join("と")}（${next.steps?.[0]?.label ?? "最初"}）` } };
       return next;
     });
@@ -358,6 +390,16 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
     toast(listenersTarget ? "空欄の目標に案を入れました" : "空欄の目標に案を入れました。動員は、月間リスナーの目標を決めてからもう一度押すと入ります");
   }
 
+  /** 時期ごとの指標の一覧（柱の順） */
+  const goalKpis = () => (f.pillars ?? []).flatMap((p) => p.kpis.filter((k) => k.label.trim()).map((k) => ({ pillar: p.id, k, key: goalKey(p.id, k.label) })));
+  /** i 番目の時期の終わりの目標を、AI に渡す文の形で */
+  const goalLines = (i: number) =>
+    goalKpis().flatMap(({ k, key }) => {
+      const last = i === (f.steps?.length ?? 0) - 1;
+      const v = last ? k.target : (f.steps?.[i]?.goals[key] ?? "");
+      return v === "" ? [] : [`${k.label} ${formatKpi(num(v), k.unit)}`];
+    });
+
   const aiSteps = () =>
     draft("steps", async () => {
       if (!f.steps || !f.pillars) return;
@@ -367,7 +409,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
         vision: f.vision,
         pillars: f.pillars.map((p) => ({ id: p.id, name: p.name, goal: p.goal, kpis: p.kpis.map((k) => `${k.label} いま${formatNow(k)}${k.target === "" ? "" : ` → 目標${formatKpi(num(k.target), k.unit)}`}`) })),
         listenersPath: f.listenersPath?.points ?? [],
-        steps: f.steps.map((s) => ({ label: s.label, text: s.text })),
+        steps: f.steps.map((s, i) => ({ label: s.label, text: s.text, goals: goalLines(i) })),
       });
       const fill = (steps: StepDraft[] | null) => steps?.map((s, i) => (s.text.trim() || !drafts[i] ? s : { ...s, text: drafts[i].text, focus: drafts[i].focus.length ? drafts[i].focus : s.focus })) ?? null;
       setF((x) => {
@@ -403,7 +445,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
         years: f.years,
         vision: f.vision,
         pillars: f.pillars.map((p) => ({ id: p.id, name: p.name, goal: p.goal, kpis: p.kpis.map((k) => ({ label: k.label, base: k.base, now: k.now, ...(k.unset ? { unset: true } : {}), target: k.target === "" ? k.now + 1 : num(k.target), unit: k.unit })) })),
-        steps: f.steps,
+        steps: f.steps.map((s, i) => ({ label: s.label, text: s.text, focus: s.focus, ...(i < f.steps!.length - 1 ? { goals: goalsFromInputs(s.goals) } : {}) })),
         firstProject: f.first,
         reviewDate: f.reviewDate,
       });
@@ -743,6 +785,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
             <div className="grid items-start gap-3.5 md:grid-cols-3">
               {f.steps.map((s, i) => {
                 const upd = (patch: Partial<StepDraft>) => set({ steps: f.steps!.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+                const last = i === f.steps!.length - 1;
                 return (
                   <div key={i} className={cn("rounded-xl p-3", i === 0 ? "bg-indigo-50" : "bg-slate-100")}>
                     <input className={cn(input(), "mb-2 w-36 font-bold")} value={s.label} onChange={(e) => upd({ label: e.target.value })} />
@@ -755,6 +798,28 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                         </Chip>
                       ))}
                     </div>
+                    <div className="mb-1 mt-3 text-xs font-semibold text-muted-foreground">{last ? "期限の目標（「柱と指標」で決めた値）" : `${s.label}の終わりの目標`}</div>
+                    <div className="space-y-1">
+                      {goalKpis().map(({ pillar, k, key }) => (
+                        <div key={key} className={cn("flex items-center gap-1.5 text-[12px]", !s.focus.includes(pillar) && "text-slate-400")}>
+                          <span className="min-w-0 flex-1 truncate" title={k.label}>
+                            {k.label}
+                          </span>
+                          {last ? (
+                            <b className="tabular-nums text-foreground">{k.target === "" ? "未設定" : fmt(num(k.target))}</b>
+                          ) : (
+                            <input
+                              type="number"
+                              className="h-7 w-24 rounded-md border bg-white px-2 text-right text-[12px] text-foreground outline-none focus:border-primary"
+                              value={s.goals[key] ?? ""}
+                              placeholder="—"
+                              onChange={(e) => upd({ goals: { ...s.goals, [key]: e.target.value } })}
+                            />
+                          )}
+                          <span className="w-7 text-slate-500">{k.unit}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 );
               })}
@@ -763,7 +828,15 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
               <Button variant="outline" onClick={aiSteps} disabled={drafting !== null || f.steps.every((s) => s.text.trim())}>
                 {drafting === "steps" ? "AIが考えています…" : "AIにステップの下書きを出してもらう"}
               </Button>
-              <span className="text-xs text-muted-foreground">目指す姿・柱の目標・インタビューから作ります（空欄の時期だけ、やることと重点の柱を入れます）</span>
+              <span className="text-xs text-muted-foreground">目指す姿・柱の目標・時期ごとの目標・インタビューから作ります（空欄の時期だけ、やることと重点の柱を入れます）</span>
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+              <Button variant="outline" onClick={() => set({ steps: fillStepGoals(f, horizonYear, true) })}>
+                時期ごとの目標を案に戻す
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                時期ごとの目標は、いまの値から期限の目標までを時期の長さで割り振った案です（月間リスナーは、選んだ案の伸び方に合わせます）。いまが未入力の指標には入りません。直した値は、柱の目標を変えても残ります
+              </span>
             </div>
           </>
         )}
@@ -833,9 +906,10 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                 </div>
               ))}
               <div className="mt-2.5 text-xs font-semibold text-muted-foreground">ステップ</div>
-              {f.steps.map((s) => (
+              {f.steps.map((s, i) => (
                 <div key={s.label} className="py-0.5 text-[12.5px]">
                   <b>{s.label}</b>　{s.text || <span className="text-red-600">未入力</span>}
+                  {goalLines(i).length > 0 && <div className="text-[11.5px] text-slate-500">終わりの目標：{goalLines(i).join("／")}</div>}
                 </div>
               ))}
             </div>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { formatNow } from "@/lib/domain/calc";
+import { formatNow, today } from "@/lib/domain/calc";
+import { goalKey, proposeStepGoals } from "@/lib/domain/step-goals";
 import type { ListenersPath } from "@/lib/domain/growth";
 import { stepFirstYear } from "@/lib/domain/plan-period";
 import { isListenersKpi, type Kpi, type Pillar, type PillarKey, type Step } from "@/lib/domain/types";
@@ -38,6 +39,23 @@ export function PlanFields({ pillars, setPillars, steps, setSteps, path, setPath
   const [peerSet, setPeerSet] = useState<PeerSet | null>(null);
   const listeners = pillars.flatMap((p) => p.kpis).find(isListenersKpi);
   const updPillar = (i: number, patch: Partial<PillarEdit>) => setPillars(pillars.map((p, j) => (j === i ? { ...p, ...patch } : p)));
+  const kpiRows = pillars.flatMap((p) => p.kpis.filter((k) => k.label.trim()).map((k) => ({ pillar: p.id, k })));
+  const setGoal = (i: number, pillar: PillarKey, label: string, v: string) =>
+    setSteps(steps.map((x, j) => (j !== i ? x : { ...x, goals: [...(x.goals ?? []).filter((g) => !(g.pillar === pillar && g.label === label)), ...(v.trim() === "" ? [] : [{ pillar, label, value: Number(v) }])] })));
+  /** 空欄の時期ごとの目標に、柱の目標から割り振った案を入れる（入っている値は変えない） */
+  const fillGoals = () => {
+    const props = proposeStepGoals({ pillars: pillars.map((p) => ({ id: p.id, kpis: p.kpis })), steps, horizonYear, path, today: today() });
+    setSteps(
+      steps.map((s, i) => {
+        const have = new Set((s.goals ?? []).map((g) => goalKey(g.pillar, g.label)));
+        const add = kpiRows.flatMap(({ pillar, k }) => {
+          const v = props[i]?.[goalKey(pillar, k.label)];
+          return v === undefined || have.has(goalKey(pillar, k.label)) ? [] : [{ pillar, label: k.label, value: v }];
+        });
+        return add.length ? { ...s, goals: [...(s.goals ?? []), ...add] } : s;
+      }),
+    );
+  };
   return (
     <>
       <section className="rounded-xl border bg-card p-5 shadow-xs">
@@ -96,6 +114,9 @@ export function PlanFields({ pillars, setPillars, steps, setSteps, path, setPath
         <div className="flex flex-wrap items-center gap-3">
           <b>ステップ</b>
           {stepsAction}
+          <button type="button" onClick={fillGoals} className="text-[12px] font-semibold text-primary">
+            空欄の「終わりの目標」に案を入れる
+          </button>
         </div>
         <div className="mt-3 space-y-2">
           {steps.map((s, i) => (
@@ -121,6 +142,23 @@ export function PlanFields({ pillars, setPillars, steps, setSteps, path, setPath
                   外す
                 </button>
               )}
+              <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-slate-500">
+                <span className="font-semibold">{i === steps.length - 1 ? "期限の目標（柱の目標値）" : "終わりの目標"}</span>
+                {kpiRows.map(({ pillar, k }) => {
+                  const g = s.goals?.find((x) => x.pillar === pillar && x.label === k.label);
+                  return (
+                    <span key={goalKey(pillar, k.label)} className="inline-flex items-center gap-1">
+                      {k.label}
+                      {i === steps.length - 1 ? (
+                        <b className="tabular-nums text-foreground">{k.target}</b>
+                      ) : (
+                        <input type="number" className={cn(small, "h-7 w-20 text-right")} value={g?.value ?? ""} placeholder="—" onChange={(e) => setGoal(i, pillar, k.label, e.target.value)} />
+                      )}
+                      {k.unit}
+                    </span>
+                  );
+                })}
+              </div>
               {(stepFirstYear(s.label) ?? 0) > horizonYear && <span className="w-full text-[11.5px] text-amber-700">期限（{horizonYear}年末）より後の時期です。前の時期にまとめるか、外してください</span>}
             </div>
           ))}

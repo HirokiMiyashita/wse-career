@@ -7,6 +7,7 @@ import { currentStep, formatKpi, formatNow, today } from "@/lib/domain/calc";
 import type { ListenersPath } from "@/lib/domain/growth";
 import { blankNext, countReached, horizonOf, MAX_YEARS, stepLabels, verdictText } from "@/lib/domain/plan-period";
 import type { Artist, Kpi, PillarKey, PlanReview } from "@/lib/domain/types";
+import { stepGoalLines } from "@/lib/domain/step-goals";
 import { Note, Panel } from "@/components/app/ui";
 import { useToast } from "@/components/app/overlay";
 import { useAction } from "@/components/app/use-action";
@@ -116,7 +117,7 @@ export function NextPlanEditor({ artist, active, lessons }: {
         vision,
         pillars: pillars.map((p) => ({ id: p.id, name: p.name, goal: p.goal, kpis: p.kpis.map((k) => `${k.label} いま${formatNow(k)} → 目標${formatKpi(k.target, k.unit)}`) })),
         listenersPath: path?.points ?? [],
-        steps: asked.map((s) => ({ label: s.label, text: s.text })),
+        steps: asked.map((s, i) => ({ label: s.label, text: s.text, goals: stepGoalLines(asked, pillars, i) })),
       });
       // 待っている間に変わっていても、同じ名前で空のステップにだけ入れる
       setSteps((xs) =>
@@ -138,7 +139,7 @@ export function NextPlanEditor({ artist, active, lessons }: {
           years,
           vision,
           pillars: pillars.map((p) => ({ ...p, kpis: p.kpis.map(finishKpi) })),
-          steps: steps.map(({ label, text, focus }) => ({ label, text, focus })),
+          steps: steps.map(({ label, text, focus, goals }) => ({ label, text, focus, goals })),
           listenersPath: path,
           review: { good: lines(review.good), issues: lines(review.issues), next: lines(review.next) },
           carry: Object.fromEntries(active.map((p) => [p.id, carryOf(p)])),

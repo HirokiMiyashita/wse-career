@@ -6,6 +6,7 @@ import { ARTIST_COLORS } from "@/lib/domain/constants";
 import { isHex } from "@/lib/domain/color";
 import { ensureLiveGoal, projectShape } from "@/lib/domain/plan-generator";
 import { retimePath } from "@/lib/domain/growth";
+import { cleanGoals } from "@/lib/domain/step-goals";
 import { horizonOf, MAX_YEARS, NEXT_PLAN_REF, PLAN_REF, remapStep, yearOf } from "@/lib/domain/plan-period";
 import { isListenersKpi, type Artist, type PillarKey, type Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, listProjects, mutateArtist, mutateProject, newId, withdrawPlanApprovals } from "@/server/repo";
@@ -41,7 +42,8 @@ const listenersPathSchema = z.object({
 const planPillars = z.array(
   z.object({ id: pillarKey, name: z.string().min(1), goal: z.string(), kpis: z.array(z.object({ label: z.string().min(1), base: z.number(), now: z.number(), target: z.number(), unit: z.string(), unset: z.boolean().optional() })) }),
 );
-const planStep = z.object({ label: z.string().min(1), text: z.string(), focus: z.array(pillarKey) });
+const stepGoal = z.object({ pillar: pillarKey, label: z.string(), value: z.number().finite() });
+const planStep = z.object({ label: z.string().min(1), text: z.string(), focus: z.array(pillarKey), goals: z.array(stepGoal).max(40).optional() });
 /** AI に下書きを頼むときに渡す、本人についての情報 */
 const aboutArtist = z.object({
   artistName: z.string(),
@@ -73,7 +75,8 @@ export const artistsRouter = {
         vision: z.string().min(1),
         pillars: z.array(z.object({ id: pillarKey, name: z.string(), goal: z.string(), kpis: z.array(z.string()) })).min(1),
         listenersPath: z.array(pathPoint),
-        steps: z.array(z.object({ label: z.string(), text: z.string() })).min(1).max(10),
+        /** goals は、その時期の終わりの数字の目標（「月間リスナー 135,000人」など） */
+        steps: z.array(z.object({ label: z.string(), text: z.string(), goals: z.array(z.string()).max(20).optional() })).min(1).max(10),
       }),
     )
     .handler(({ input }) => draftSteps(input)),
@@ -97,7 +100,7 @@ export const artistsRouter = {
             kpis: z.array(z.object({ label: z.string(), base: z.number(), now: z.number(), target: z.number(), unit: z.string(), unset: z.boolean().optional() })),
           }),
         ),
-        steps: z.array(z.object({ label: z.string(), text: z.string(), focus: z.array(pillarKey) })).min(1),
+        steps: z.array(planStep.extend({ label: z.string() })).min(1),
         firstProject: z.object({ make: z.boolean(), title: z.string(), types: z.array(z.string()) }),
         reviewDate: z.string(),
         purpose: z.string().optional(),
@@ -122,7 +125,7 @@ export const artistsRouter = {
           years: input.years,
           vision: input.vision,
           pillars: input.pillars,
-          steps: input.steps.map((s) => ({ ...s, text: s.text || "（未入力）" })),
+          steps: cleanGoals(input.steps.map((s) => ({ ...s, text: s.text || "（未入力）" })), input.pillars),
           ideas: [],
           nextReview: input.reviewDate,
           reviews: [],
@@ -449,7 +452,7 @@ export const artistsRouter = {
         const path = a.plan.listenersPath;
         const target = input.pillars.flatMap((p) => p.kpis).find(isListenersKpi)?.target;
         if (path && target !== undefined && path.points.at(-1)?.date !== `${year}-12-31`) a.plan.listenersPath = retimePath(path, year, target);
-        a.plan.steps = input.steps.map(({ label, text, focus }) => ({ label, text, focus }));
+        a.plan.steps = cleanGoals(input.steps.map(({ label, text, focus, goals }) => ({ label, text, focus, goals })), input.pillars);
         a.plan.ideas = a.plan.ideas.map((x) => ({ ...x, step: move(x.step) }));
         if (wasConfirmed) {
           a.plan.status = "下書き";
@@ -537,7 +540,7 @@ export const artistsRouter = {
           horizon: horizonOf(year),
           vision: input.vision,
           pillars: input.pillars,
-          steps: input.steps,
+          steps: cleanGoals(input.steps, input.pillars),
           ...(path ? { listenersPath: path } : {}),
           review,
           carry: Object.fromEntries(Object.entries(input.carry).map(([id, s]) => [id, Math.min(s, last)])),

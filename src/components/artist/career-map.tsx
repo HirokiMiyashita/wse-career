@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { currentStep, formatKpi, formatNow, kpiProgress, md, pillarProgress, today } from "@/lib/domain/calc";
 import { monthlyTargets } from "@/lib/domain/growth";
+import { stepGoalLines, stepGoalOf } from "@/lib/domain/step-goals";
 import { isListenersKpi, type Artist, type Idea, type Milestone, type PillarKey } from "@/lib/domain/types";
 import { Bar, PhasePill, Pill, Tag } from "@/components/app/ui";
 import { NewProjectDialog } from "@/components/project/new-project-dialog";
@@ -61,6 +62,11 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
                     </span>
                   </div>
                   <Bar value={kpiProgress(k) * 100} />
+                  {cur < pl.steps.length - 1 && stepGoalOf(pl.steps, cur, p.id, k) !== null && (
+                    <div className="mt-1.5 text-[11.5px] text-slate-500">
+                      {pl.steps[cur].label}の終わりの目標 <b className="text-foreground">{formatKpi(stepGoalOf(pl.steps, cur, p.id, k)!, k.unit)}</b>
+                    </div>
+                  )}
                   {monthTarget && isListenersKpi(k) && (
                     <div className="mt-1.5 text-[11.5px] text-slate-500">
                       {Number(monthTarget.month.slice(5))}月末の目標 <b className="text-foreground">{formatKpi(monthTarget.value, k.unit)}</b>
@@ -92,6 +98,11 @@ export function CareerMap({ artist, artists, projects }: { artist: Artist; artis
                   </Tag>
                 ))}
               </div>
+              {stepGoalLines(pl.steps, pl.pillars, i).length > 0 && (
+                <div className="mt-2 text-[12px] leading-relaxed text-slate-500">
+                  <span className="font-semibold">{i === pl.steps.length - 1 ? "期限の目標" : "終わりの目標"}</span>：{stepGoalLines(pl.steps, pl.pillars, i).join("／")}
+                </div>
+              )}
             </div>
             {projects
               .filter((p) => p.step === i)

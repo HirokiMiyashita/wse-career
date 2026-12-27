@@ -5,6 +5,7 @@ import { PHASES } from "@/lib/domain/constants";
 import { NEXT_PLAN_REF } from "@/lib/domain/plan-period";
 import { PastPlans, ReviewLists } from "@/components/artist/plan-results";
 import type { Approval, NextPlan, Project } from "@/lib/domain/types";
+import { stepGoalLines } from "@/lib/domain/step-goals";
 import { Bar, Pill } from "@/components/app/ui";
 import { ApproveButton } from "@/components/me/approve-button";
 import { getCurrentMember } from "@/server/members";
@@ -235,6 +236,7 @@ export default async function MePage() {
                 {i === cur && <span className="ml-2 text-[11px] font-semibold text-primary">いまここ</span>}
               </div>
               <div className="text-[13px] leading-relaxed text-slate-600">{s.text}</div>
+              {stepGoalLines(pl.steps, pl.pillars, i).length > 0 && <div className="mt-0.5 text-[12px] text-slate-500">{i === pl.steps.length - 1 ? "期限の目標" : "この時期の終わりの目標"}：{stepGoalLines(pl.steps, pl.pillars, i).join("／")}</div>}
               {mine
                 .filter((p) => p.step === i && !p.pastPlan)
                 .map((p) => (

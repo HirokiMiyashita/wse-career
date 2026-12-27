@@ -5,6 +5,7 @@ import { DEAL_STAGES, PHASES, WS_NAME, type Benchmarks } from "@/lib/domain/cons
 import { countryShares, domesticAreas, playlistText, sharePct } from "@/lib/domain/audience";
 import { currentAudience, effectText, RELEASE_LABEL, topTracks, type Audience } from "@/lib/domain/chartmetric";
 import { monthlyTargets } from "@/lib/domain/growth";
+import { stepGoalLines } from "@/lib/domain/step-goals";
 import { METRICS, monthly, type MetricSeries } from "@/lib/domain/metrics";
 import { renewalText, verdictText } from "@/lib/domain/plan-period";
 import { successors } from "@/lib/domain/schedule";
@@ -20,6 +21,11 @@ import { getBenchmarks, listApprovals, listArtists, listDeals, listKnowledge, li
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 const section = (title: string, lines: string[]) => (lines.length ? `## ${title}\n${lines.join("\n")}` : "");
 const join = (parts: string[]) => parts.filter(Boolean).join("\n\n");
+/** ステップの終わりの数字の目標（決めているものだけ） */
+const goalsText = (pl: Artist["plan"], i: number) => {
+  const xs = stepGoalLines(pl.steps, pl.pillars, i);
+  return xs.length ? `。終わりの目標：${xs.join("、")}` : "";
+};
 
 function artistSummary(a: Artist) {
   const pl = a.plan;
@@ -58,7 +64,7 @@ function artistDetail(a: Artist, series: MetricSeries[], deals: Deal[], trends: 
       ...(pl.interview ? [`- インタビューの要約：${pl.interview.summary}`] : []),
     ]),
     section(`柱（${pl.horizon}の目標）`, [...pl.pillars.map((p) => `- ${p.name}（id: ${p.id}）${p.goal}：${p.kpis.map((k) => `${k.label} 策定時${k.unset ? "未入力" : formatKpi(k.base, k.unit)}→いま${formatNow(k)}→目標${formatKpi(k.target, k.unit)}`).join("、")}`), growth].filter(Boolean)),
-    section("ステップ", pl.steps.map((s, i) => `- step ${i}${i === currentStep(pl.steps, now) ? "（いまここ）" : ""}：${s.label} ${s.text}（重点：${s.focus.map((f) => pl.pillars.find((p) => p.id === f)?.name ?? f).join("・")}）`)),
+    section("ステップ", pl.steps.map((s, i) => `- step ${i}${i === currentStep(pl.steps, now) ? "（いまここ）" : ""}：${s.label} ${s.text}（重点：${s.focus.map((f) => pl.pillars.find((p) => p.id === f)?.name ?? f).join("・")}）${goalsText(pl, i)}`)),
     section("構想中の企画", pl.ideas.map((x) => `- step ${x.step}：${x.title}`)),
     section("月間リスナーの月ごとの目標", targets.map((m) => `- ${m.month}末 ${fmt(m.value)}人`)),
     section("数字の推移（月の最後の値）", history),

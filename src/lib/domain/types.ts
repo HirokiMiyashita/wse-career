@@ -41,10 +41,18 @@ export interface Pillar {
   goal: string;
   kpis: Kpi[];
 }
+/** ステップの終わりの時点の、柱の指標の目標（どの指標かは柱と指標の名前で引く） */
+export interface StepGoal {
+  pillar: PillarKey;
+  label: string;
+  value: number;
+}
 export interface Step {
   label: string;
   text: string;
   focus: PillarKey[];
+  /** この時期の終わりの数字の目標。最後のステップは持たず、柱の目標値（期限の目標）を使う */
+  goals?: StepGoal[];
 }
 export interface Idea {
   id: string;
