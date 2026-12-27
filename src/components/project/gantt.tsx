@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { addDays, diffDays, isLate, md, parseDate, toISO } from "@/lib/domain/calc";
 import { WORKSTREAMS } from "@/lib/domain/constants";
 import type { LaneColors } from "@/lib/domain/template";
-import type { Project, Task } from "@/lib/domain/types";
+import type { Project, Task, WorkstreamKey } from "@/lib/domain/types";
 import { isFixedMilestone, milestoneId, shiftTask } from "@/lib/domain/schedule";
 import { cn } from "@/lib/utils";
 
@@ -36,6 +36,13 @@ export interface MoveRequest {
   mode: "move" | "resize";
   days: number;
 }
+/** 流れの行を右クリックした場所（その行の流れと日付、画面上の位置） */
+export interface LaneMenuRequest {
+  ws: WorkstreamKey;
+  date: string;
+  x: number;
+  y: number;
+}
 type Drag = MoveRequest & { x0: number; ppd: number; moved: boolean };
 
 /**
@@ -50,6 +57,9 @@ export function Gantt({
   onMove,
   onMilestoneClick,
   colors = {},
+  onLaneMenu,
+  movableMilestones = true,
+  allLanes = false,
 }: {
   project: Project;
   /** 行（企画・音源など）ごとの色。計画テンプレートで設定する */
@@ -59,6 +69,12 @@ export function Gantt({
   selectedId?: string | null;
   onMove?: (req: MoveRequest) => void;
   onMilestoneClick?: (id: string) => void;
+  /** 流れの行を右クリックしたとき（そこにタスクを作るなど） */
+  onLaneMenu?: (req: LaneMenuRequest) => void;
+  /** false なら主な予定はドラッグできない（タスクだけ動かす） */
+  movableMilestones?: boolean;
+  /** true ならタスクのない流れの行も出す */
+  allLanes?: boolean;
 }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -104,7 +120,7 @@ export function Gantt({
   const months: string[] = [];
   for (let d = parseDate(start); toISO(d) < end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) months.push(toISO(d));
   function begin(e: React.PointerEvent, kind: Drag["kind"], id: string, mode: Drag["mode"]) {
-    if (!onMove || e.button !== 0) return;
+    if (!onMove || e.button !== 0 || (kind === "milestone" && !movableMilestones)) return;
     e.preventDefault();
     e.stopPropagation();
     const lane = (e.currentTarget as HTMLElement).closest("[data-lane]") as HTMLElement | null;
@@ -148,7 +164,15 @@ export function Gantt({
       return { t, inside, left, row: pack(rows, a - 2, b + 3) };
     });
     return { w, bars, rowCount: Math.max(1, rows.length) };
-  }).filter((l) => l.bars.length);
+  }).filter((l) => allLanes || l.bars.length);
+  /** 行の中のクリック位置 → 日付 */
+  function laneMenu(e: React.MouseEvent<HTMLElement>, ws: WorkstreamKey) {
+    if (!onLaneMenu) return;
+    e.preventDefault();
+    const r = e.currentTarget.getBoundingClientRect();
+    const day = Math.max(0, Math.min(span - 1, Math.floor(((e.clientX - r.left) / r.width) * span)));
+    onLaneMenu({ ws, date: addDays(start, day), x: e.clientX, y: e.clientY });
+  }
   const tx = X(now);
 
   return (
@@ -182,8 +206,8 @@ export function Gantt({
                   <div
                     key={id}
                     onPointerDown={(e) => begin(e, "milestone", id, "move")}
-                    title={onMove ? `ドラッグで日付を動かせます。クリックで固定の切り替え${fixed ? "（固定）" : ""}` : undefined}
-                    className={cn(onMove && "cursor-grab touch-none select-none", active && "cursor-grabbing")}
+                    title={onMove && movableMilestones ? `ドラッグで日付を動かせます。クリックで固定の切り替え${fixed ? "（固定）" : ""}` : undefined}
+                    className={cn(onMove && movableMilestones && "cursor-grab touch-none select-none", active && "cursor-grabbing")}
                   >
                     <span className={cn("absolute size-3 -translate-x-1/2 rounded-full border-2 border-white ring-[1.5px]", fixed ? "ring-slate-800" : "ring-slate-400", m.date >= now ? "bg-white" : "bg-slate-800", active && "ring-primary")} style={{ left: `${x}%`, top: top + 2 }} />
                     <span className={cn("absolute whitespace-nowrap text-[11.5px] leading-tight", active && "font-semibold text-primary")} style={right ? { right: `${100 - x}%`, paddingRight: 10, top } : { left: `${x}%`, paddingLeft: 10, top }}>
@@ -202,7 +226,7 @@ export function Gantt({
                 {w.name}
                 <span className="mt-0.5 block text-[11px] font-normal leading-snug text-muted-foreground">{w.role}</span>
               </div>
-              <div className="relative" data-lane>
+              <div className="relative" data-lane onContextMenu={(e) => laneMenu(e, w.key)} title={onLaneMenu && !bars.length ? "右クリックでタスクを追加" : undefined}>
                 {bars.map(({ t: t0, inside, left, row }) => {
                   const t = effTask(t0);
                   const active = drag?.kind === "task" && drag.id === t.id && drag.moved;

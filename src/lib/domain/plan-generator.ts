@@ -291,6 +291,8 @@ export function generatePlan(o: PlanOption, p: Project, now: string, tpl: Templa
   /** テンプレートの問題点（編集画面の検証に使う） */
   const issues: string[] = [];
   const made: { tt: TemplateTask; j: number | null; t: Task }[] = [];
+  /** できたタスクの ID → 元にしたテンプレートのタスクの key（テンプレートの編集画面で使う） */
+  const sources: Record<string, string> = {};
   for (const tt of tpl.tasks) {
     const instances: (number | null)[] = tt.when === "eachSingle" ? o.singles.map((_, j) => j) : ctx[tt.when] ? [null] : [];
     for (const j of instances) {
@@ -330,6 +332,7 @@ export function generatePlan(o: PlanOption, p: Project, now: string, tpl: Templa
       if (ms) t.milestone = ms;
       tasks.push(t);
       made.push({ tt, j, t });
+      sources[t.id] = tt.key;
     }
   }
   // 2. 前のタスクをつなぐ（先行曲ごとのタスク同士は同じ先行曲のものに）
@@ -360,7 +363,12 @@ export function generatePlan(o: PlanOption, p: Project, now: string, tpl: Templa
     const m = t.milestone ? milestones.find((x) => x.id === t.milestone) : null;
     if (m && t.due > m.date) issues.push(`「${t.title}」の期限（${t.due}）が「${m.label}」（${m.date}）より後です`);
   }
-  return { tasks, milestones, budget, issues };
+  /** 基準の日（先行曲ごとの「その先行曲の配信」を除く）。テンプレートの編集で、ガント上の日付を「基準の日から何日」に直すのに使う */
+  const anchors = (["start", "approve", "firstSingle", "lastSingle", "release", "announce", "show", "shoot"] as const).flatMap((a) => {
+    const d = anchorDate(a, null);
+    return d ? [{ anchor: a as Anchor, date: d }] : [];
+  });
+  return { tasks, milestones, budget, issues, sources, anchors };
 }
 
 export function optionSummary(o: PlanOption, p: Project, now: string, tpl?: TemplateBody) {
