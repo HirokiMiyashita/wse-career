@@ -10,11 +10,33 @@ import { cleanGoals } from "@/lib/domain/step-goals";
 import { horizonOf, MAX_YEARS, NEXT_PLAN_REF, PLAN_REF, remapStep, yearOf } from "@/lib/domain/plan-period";
 import { isListenersKpi, type Artist, type PillarKey, type Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, listProjects, mutateArtist, mutateProject, newId, withdrawPlanApprovals } from "@/server/repo";
-import { adviseGrowth, designPortfolio, draftSteps, draftVisions, INFERABLE_LABEL, readInterview } from "@/server/ai/claude";
+import { adviseGrowth, designPortfolio, draftSteps, draftVisions, INFERABLE_LABEL, readInterview, type InterviewDraft } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, loadTrends, syncMetrics } from "@/server/metrics";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { adminProcedure, authedProcedure, employeeProcedure } from "../base";
+
+type StatedField = "listeners" | "live" | "works" | "releases" | "money";
+/**
+ * インタビューで本人が挙げた数字を、現在地の欄に入れられる形にそろえる。
+ * 収支が語られておらず、収入と支出の両方が語られているときだけ、ここで差を計算する（AIには計算させない）。
+ */
+function statedNumbers(raw: InterviewDraft["numbers"]): { field: StatedField; value: number; quote: string }[] {
+  const first = new Map<string, { value: number; quote: string }>();
+  for (const n of raw) if (Number.isFinite(n.value) && n.quote.trim() && !first.has(n.field)) first.set(n.field, { value: n.value, quote: n.quote.trim().slice(0, 200) });
+  const income = first.get("income");
+  const expense = first.get("expense");
+  if (!first.has("money") && income && expense) first.set("money", { value: income.value - expense.value, quote: `収入：${income.quote}／支出：${expense.quote}` });
+  const out: { field: StatedField; value: number; quote: string }[] = [];
+  for (const field of ["listeners", "live", "works", "releases", "money"] as const) {
+    const n = first.get(field);
+    if (!n) continue;
+    // 収支だけはマイナスと小数（万円）を認める。ほかは 0 以上の整数
+    if (field === "money") out.push({ field, value: Math.round(n.value * 10) / 10, quote: n.quote });
+    else if (n.value >= 0) out.push({ field, value: Math.round(n.value), quote: n.quote });
+  }
+  return out;
+}
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const scopeLevel = z.enum(["提供", "個別協議", "担当外"]);
@@ -196,7 +218,7 @@ export const artistsRouter = {
       const horizon = input.years ? `${Number(today().slice(0, 4)) + input.years}年末` : undefined;
       const draft = await readInterview({ text: input.text, file: input.file, artistName: input.artistName, horizon });
       const inferred = draft.inferred.filter((x) => x.basis.trim()).map((x) => ({ label: INFERABLE_LABEL[x.field], basis: x.basis.trim() }));
-      return { ...draft, inferred, source: input.file?.name ?? "貼り付け" };
+      return { ...draft, inferred, numbers: statedNumbers(draft.numbers), source: input.file?.name ?? "貼り付け" };
     }),
 
   /**

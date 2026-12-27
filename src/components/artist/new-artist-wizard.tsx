@@ -91,6 +91,8 @@ interface Form {
   base: string;
   scope: Record<string, ScopeLevel>;
   now: { listeners: string; live: string; works: string; releases: string; money: string };
+  /** インタビューで本人が挙げた数字。現在地の欄に案として入れ、どの言葉から取ったかを見せる */
+  nowFrom: Partial<Record<NowKey, { value: string; quote: string }>>;
   /** Chartmetric で選んだ本人 */
   chartmetric: { id: number; name: string } | null;
   peerSet: PeerSet | null;
@@ -117,6 +119,7 @@ const initial = (scopeItems: ScopeItem[]): Form => ({
   base: "",
   scope: scopeFromItems(scopeItems),
   now: { listeners: "", live: "", works: "", releases: "", money: "" },
+  nowFrom: {},
   chartmetric: null,
   peerSet: null,
   listenersPath: null,
@@ -156,6 +159,8 @@ function pillarTemplate(f: Form): PillarDraft[] {
     },
   ];
 }
+/** 現在地の欄に、人が入れた値があるか（空欄と、インタビューから入れたままの値は「人が入れた」に数えない） */
+const typed = (f: Form, k: NowKey) => f.now[k].trim() !== "" && f.now[k] !== f.nowFrom[k]?.value;
 /** 現在地や期間を直して戻ってきたとき、指標の「いま」を合わせ、古い前提で選んだ月間リスナーの案を外す */
 function syncNow(f: Form, horizonYear: number): Form {
   const pillars = f.pillars?.map((p) => ({ ...p, kpis: p.kpis.map((k) => (k.from ? { ...k, ...nowOf(f, k.from) } : k)) })) ?? null;
@@ -166,6 +171,29 @@ function syncNow(f: Form, horizonYear: number): Form {
     listenersPath: null,
     pillars: pillars?.map((p) => ({ ...p, kpis: p.kpis.map((k) => (isListenersKpi(k) ? { ...k, target: "", note: "現在地か期間が変わったため、候補を選び直してください" } : k)) })) ?? null,
   };
+}
+/** インタビューで本人が挙げた数字と、その出どころの言葉。欄に入っている値と違うときは、そのことも出す */
+function StatedNumbers({ f }: { f: Form }) {
+  const rows = NOW_FIELDS.flatMap(([k, label, unit]) => (f.nowFrom[k] ? [{ k, label, unit, ...f.nowFrom[k] }] : []));
+  if (!rows.length) return null;
+  return (
+    <Note className="mt-3">
+      <b>インタビューで本人が挙げた数字（{rows.length}）</b>
+      <div>空いていた欄に入れました。本人の言葉どおりか確かめて、違うところは直してください。</div>
+      <ul className="mt-1 list-disc pl-5">
+        {rows.map((r) => (
+          <li key={r.k}>
+            <b>
+              {r.label}：{r.value}
+              {r.unit}
+            </b>
+            　「{r.quote}」
+            {f.now[r.k] !== r.value && <span className="ml-1 font-semibold text-amber-700">（欄の値は {f.now[r.k] === "" ? "空欄" : `${f.now[r.k]}${r.unit}`} です）</span>}
+          </li>
+        ))}
+      </ul>
+    </Note>
+  );
 }
 function stepsTemplate(f: Form): StepDraft[] {
   const y = startYear();
@@ -258,7 +286,8 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
 
   /** インタビューの読み取り結果を、空いている欄に入れる（入力済みの欄は残す） */
   function applyInterview(r: InterviewResult) {
-    setF((x) => ({
+    const nowFrom: Form["nowFrom"] = Object.fromEntries(r.numbers.map((n) => [n.field, { value: String(n.value), quote: n.quote }]));
+    const apply = (x: Form): Form => ({
       ...x,
       name: x.name.trim() ? x.name : r.name.trim(),
       role: x.role || r.role,
@@ -268,9 +297,19 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
       visionIdeas: r.visionIdeas.length ? r.visionIdeas : x.visionIdeas,
       interview: { summary: r.summary, source: r.source, inferred: r.inferred },
       portfolio: { core: r.core, persona: r.persona, values: r.values, keywords: r.keywords },
-    }));
+    });
+    setF((x) => {
+      // 数字は、空欄か、前に読んだインタビューの値のままの欄にだけ入れる（人が入れた値と Chartmetric の値は残す）
+      const now = { ...x.now };
+      for (const [k] of NOW_FIELDS) {
+        const untouched = now[k].trim() === "" || now[k] === x.nowFrom[k]?.value;
+        if (untouched) now[k] = nowFrom[k]?.value ?? "";
+      }
+      return syncNow({ ...apply(x), now, nowFrom }, horizonYear);
+    });
     setError(null);
-    toast(r.inferred.length ? `インタビューから下書きを作りました。${r.inferred.length}項目はAIの推測です。本人に確かめてください` : "インタビューから下書きを作りました。各ステップで確認・修正してください");
+    const nums = r.numbers.length ? `本人が挙げた数字が${r.numbers.length}件ありました（「現在地」で確かめてください）。` : "";
+    toast(r.inferred.length ? `インタビューから下書きを作りました。${nums}${r.inferred.length}項目はAIの推測です。本人に確かめてください` : `インタビューから下書きを作りました。${nums}各ステップで確認・修正してください`);
   }
 
   /** Chartmetric で本人を選び、現在地の数値を入れる。作品数・曲数は入力済みなら残す */
@@ -284,8 +323,9 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
         now: {
           ...x.now,
           listeners: r.listeners ? String(r.listeners.value) : x.now.listeners,
-          works: x.now.works || (r.works === null ? "" : String(r.works)),
-          releases: x.now.releases || String(r.releases),
+          // 人が入れた値は残す。インタビューから入れたままの値は、Chartmetric の実数に置き換える
+          works: typed(x, "works") ? x.now.works : r.works === null ? x.now.works : String(r.works),
+          releases: typed(x, "releases") ? x.now.releases : String(r.releases),
         },
       }));
       toast(r.listeners ? `${c.name} の数値を入れました。確認して、違うところは直してください` : `${c.name} を選びました。最近30日の月間リスナーがないため、手で入れてください`);
@@ -514,7 +554,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
             <section className={cn(card, "mb-4 border-indigo-200 bg-indigo-50/40")}>
               <b>インタビューから下書きを作る</b>
               <div className="mb-3 text-[12.5px] text-slate-500">
-                本人へのインタビューを入れると、AIが要約して「何のために音楽をやっているか」・ヒアリングメモ・目指す姿の案・ポートフォリオの下書きを作ります。インタビューで語られていない項目は、AIがほかの回答から推測して埋め、どれが推測かを表示します。あとは各ステップで確認して直すだけです（インタビューがなければ、このまま下の欄から入力できます）。
+                本人へのインタビューを入れると、AIが要約して「何のために音楽をやっているか」・ヒアリングメモ・目指す姿の案・ポートフォリオの下書きを作ります。本人が挙げた数字（動員・作品数・収支など）は「現在地」の空いている欄に入ります。インタビューで語られていない項目は、AIがほかの回答から推測して埋め、どれが推測かを表示します（数字は推測しません）。あとは各ステップで確認して直すだけです（インタビューがなければ、このまま下の欄から入力できます）。
               </div>
               {f.interview ? (
                 <div className="space-y-2 text-[13px]">
@@ -632,7 +672,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                   </div>
                 ) : (
                   <>
-                    <p className="mb-2 text-slate-500">{reading ? "数値を取っています…" : "Chartmetric で本人を選ぶと、月間リスナー・EPとアルバムの数・直近1年の曲数が入ります。目標の候補もここから出せるようになります。ライブの動員と活動収支は Chartmetric にないため、手で入れてください。"}</p>
+                    <p className="mb-2 text-slate-500">{reading ? "数値を取っています…" : "Chartmetric で本人を選ぶと、月間リスナー・EPとアルバムの数・直近1年の曲数が入ります。目標の候補もここから出せるようになります。ライブの動員と活動収支は Chartmetric にないため、インタビューで本人が挙げた数字を入れるか、手で入れてください。"}</p>
                     <ChartmetricSearch name={f.name} auto disabled={reading} onPick={pickChartmetric} />
                   </>
                 )}
@@ -648,6 +688,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                   </Field>
                 ))}
               </div>
+              <StatedNumbers f={f} />
             </div>
             <div className={cn(card, "mt-4 space-y-3")}>
               <div>

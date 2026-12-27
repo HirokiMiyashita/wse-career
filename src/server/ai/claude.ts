@@ -114,6 +114,8 @@ export async function readBreakdown(file: File, ctx: { category: string; item: s
 
 /** インタビューに直接の答えがなくても、AI が推測して埋めてよい項目 */
 const INFERABLE = ["purpose", "core", "persona", "values", "keywords", "want", "worry", "visionIdeas"] as const;
+/** インタビューの中で本人が挙げた数字として読み取る項目。income・expense は、収支が語られていないときに収支を出すために読む */
+export const STATED_NUMBERS = ["listeners", "live", "works", "releases", "money", "income", "expense"] as const;
 const interviewSchema = z.object({
   summary: z.string().describe("インタビュー全体の要約。本人の言葉を活かし、400〜700字"),
   purpose: z
@@ -129,6 +131,19 @@ const interviewSchema = z.object({
   name: z.string().describe("インタビューを受けたアーティスト本人の活動名。書かれている表記のまま。ファイル名からも判断してよい。分からなければ空文字"),
   role: z.string().describe("活動内容（例：ラッパー／トラックメイカー）。分からなければ空文字"),
   base: z.string().describe("活動の拠点の地名。分からなければ空文字"),
+  numbers: z
+    .array(
+      z.object({
+        field: z
+          .enum(STATED_NUMBERS)
+          .describe(
+            "listeners=月間リスナー（人）、live=ワンマン・企画ライブの最大動員（人）、works=これまでに出したEP・アルバムの数（作）、releases=直近1年にリリースした曲数（曲）、money=直近1年の活動収支（万円。赤字はマイナス）、income=直近1年の活動の収入の合計（万円）、expense=直近1年の活動の支出の合計（万円）",
+          ),
+        value: z.number().describe("本人が挙げた数字を、その項目の単位に直した値。「100〜150人」のように幅で語られたら、真ん中の値"),
+        quote: z.string().describe("その数字が出てくるインタビューの中の言葉。質問と回答から、短くそのまま抜き出す"),
+      }),
+    )
+    .describe("インタビューの中で、本人が数字で答えているものだけ。語られていない項目は入れない。推測や計算で作らない（収入と支出から収支を計算しない）。なければ空の配列"),
   inferred: z
     .array(
       z.object({
@@ -169,6 +184,7 @@ export async function readInterview(input: { file?: File; text?: string; artistN
       "インタビューに直接の答えがない項目は、空にせず、ほかの回答・エピソード・言葉の選び方から推測して埋めてください。推測するときも、本人が言いそうな言葉で、インタビューの中に手がかりがある内容にします。",
       "推測で埋めた項目は、必ず inferred に入れ、何から推測したかを書いてください。マネージャーが本人に確かめるために使います。",
       "推測してよいのは、考え・姿勢・人物像・不安などの内面です。実績・出来事・日付・人名・会場名・数字などの事実は、インタビューにないものを作らないでください。summary は語られたことだけを要約し、推測を混ぜません。活動名・活動内容・拠点も推測しません。",
+      "numbers には、本人がインタビューの中で数字で答えている「いまの実績」だけを入れます（月間リスナー・ライブの最大動員・EPとアルバムの数・直近1年の曲数・直近1年の収支や収入や支出）。語られていない数字は入れず、推測もしません。これから目指す数字（目標）は numbers に入れません。",
       "数値の目標は作りません。",
     ].join("\n"),
     blocks,
