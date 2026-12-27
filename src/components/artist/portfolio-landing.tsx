@@ -1,4 +1,5 @@
 import { PLAYLIST_PLATFORMS } from "@/lib/domain/audience";
+import { fmt } from "@/lib/domain/calc";
 import { RELEASE_LABEL, type Release } from "@/lib/domain/chartmetric";
 import { inkOn, readableOn } from "@/lib/domain/color";
 import type { Artist, PortfolioDesign } from "@/lib/domain/types";
@@ -7,7 +8,7 @@ import { HEADING_FONT } from "./portfolio-fonts";
 
 /**
  * ポートフォリオのページに出す内容。外部に公開するページにもこれだけを渡す
- * （インタビューの要約・計画・数字は入れない）。
+ * （インタビューの要約・計画・社内の数字は入れない。Chartmetric の値は、人が載せると決めたものだけ）。
  */
 export interface PortfolioContent {
   name: string;
@@ -18,8 +19,8 @@ export interface PortfolioContent {
   persona: string;
   values: string[];
   keywords: string[];
-  /** Chartmetric から取り込んだ作品・プレイリストのうち、載せると決めたもの（再生数・フォロワー数などの数字は入れない） */
-  works?: { releases: Release[]; playlists: PublicPlaylist[]; asOf: string };
+  /** Chartmetric から取り込んだもののうち、載せると決めたものだけ（プレイリストのフォロワー数は入れない） */
+  works?: { listeners: { value: number; date: string } | null; tracks: { title: string; total: number }[]; releases: Release[]; playlists: PublicPlaylist[]; asOf: string };
 }
 export interface PublicPlaylist {
   platform: string;
@@ -32,6 +33,7 @@ export interface PublicPlaylist {
 
 const MAX_RELEASES = 12;
 const MAX_PLAYLISTS = 12;
+const MAX_TRACKS = 5;
 
 export const portfolioContent = (artist: Pick<Artist, "name" | "role" | "color" | "plan">): PortfolioContent => {
   const pf = artist.plan.portfolio;
@@ -59,8 +61,16 @@ function worksOf(plan: Artist["plan"]): PortfolioContent["works"] {
         .slice(0, MAX_PLAYLISTS)
         .map((p) => ({ platform: PLAYLIST_PLATFORMS[p.platform], name: p.name, owner: p.owner, editorial: p.editorial, tracks: p.tracks, addedAt: p.addedAt }))
     : [];
-  if (!releases.length && !playlists.length) return undefined;
-  return { releases, playlists, asOf: cm.latest?.at ?? "" };
+  const listeners = show.listeners ? (cm.latest?.listeners ?? null) : null;
+  const tracks = show.streams
+    ? [...(cm.tracks ?? [])]
+        .filter((t) => t.total > 0)
+        .sort((a, b) => b.total - a.total)
+        .slice(0, MAX_TRACKS)
+        .map((t) => ({ title: t.title, total: t.total }))
+    : [];
+  if (!listeners && !tracks.length && !releases.length && !playlists.length) return undefined;
+  return { listeners, tracks, releases, playlists, asOf: cm.latest?.at ?? "" };
 }
 
 /**
@@ -218,9 +228,42 @@ const dot = (d: string) => d.slice(0, 10).replaceAll("-", ".");
 
 function Works({ works, color }: { works: NonNullable<PortfolioContent["works"]>; color: string }) {
   const both = works.releases.length > 0 && works.playlists.length > 0;
+  const numbers = !!works.listeners || works.tracks.length > 0;
   return (
     <>
-      <div className={cn("grid gap-12", both && "md:grid-cols-2 md:gap-16")}>
+      {numbers && (
+        <div className={cn("grid gap-12", works.listeners && works.tracks.length > 0 && "md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-16", (both || works.releases.length > 0 || works.playlists.length > 0) && "mb-14 md:mb-20")}>
+          {works.listeners && (
+            <div>
+              <Eyebrow color={color} en="LISTENERS" label="月間リスナー" />
+              <div className="mt-6 border-t pt-5">
+                <div className="text-[clamp(40px,5vw,64px)] font-black leading-none tabular-nums tracking-tight" style={{ color }}>
+                  {fmt(works.listeners.value)}
+                  <span className="ml-1.5 text-[16px] font-bold text-slate-500">人</span>
+                </div>
+                <div className="mt-2 text-[12.5px] text-slate-500">Spotify ・ {dot(works.listeners.date)} 時点</div>
+              </div>
+            </div>
+          )}
+          {works.tracks.length > 0 && (
+            <div>
+              <Eyebrow color={color} en="TOP TRACKS" label="よく聴かれている曲" />
+              <ol className="mt-6">
+                {works.tracks.map((t, i) => (
+                  <li key={`${i}-${t.title}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-4 border-t py-3.5">
+                    <span className="text-[13px] font-black tabular-nums" style={{ color }}>
+                      {String(i + 1).padStart(2, "0")}
+                    </span>
+                    <span className="break-words text-[15.5px] font-bold leading-snug">{t.title}</span>
+                    <span className="whitespace-nowrap text-[13px] tabular-nums text-slate-600">{fmt(t.total)} 回再生</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
+      )}
+      <div className={cn("grid gap-12", both && "md:grid-cols-2 md:gap-16", !works.releases.length && !works.playlists.length && "hidden")}>
         {works.releases.length > 0 && (
           <div>
             <Eyebrow color={color} en="WORKS" label="作品" />

@@ -162,9 +162,11 @@ export interface Portfolio {
   design?: PortfolioDesign;
   /** 外部に公開した日（YYYY-MM-DD）。あるあいだだけ /p/{アーティストのid} で誰でも見られる */
   publishedAt?: string;
-  /** Chartmetric から取り込んだものの中で、ポートフォリオに載せる項目（数字ではなく、作品名・プレイリスト名などの事実だけ） */
-  show?: { releases?: boolean; playlists?: boolean };
+  /** Chartmetric から取り込んだものの中で、ポートフォリオに載せる項目（どれも初めはオフ。人が選んだものだけ出す） */
+  show?: PortfolioShow;
 }
+export const PORTFOLIO_SHOW_KEYS = ["listeners", "streams", "releases", "playlists"] as const;
+export type PortfolioShow = Partial<Record<(typeof PORTFOLIO_SHOW_KEYS)[number], boolean>>;
 export interface PortfolioDesign {
   /** 一番大きく出すキャッチコピー */
   tagline: string;

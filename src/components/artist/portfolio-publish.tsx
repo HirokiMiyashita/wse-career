@@ -5,6 +5,9 @@ import { client } from "@/lib/orpc/client";
 import { Modal, useToast } from "@/components/app/overlay";
 import { useAction } from "@/components/app/use-action";
 import { Button } from "@/components/ui/button";
+import { PORTFOLIO_SHOW_KEYS, type PortfolioShow } from "@/lib/domain/types";
+
+type ShowKey = (typeof PORTFOLIO_SHOW_KEYS)[number];
 
 /** ポートフォリオを外部に公開する／やめる。公開中は URL を出す */
 export function PublishBar({ artistId, publishedAt, origin }: { artistId: string; publishedAt?: string; origin: string }) {
@@ -81,7 +84,7 @@ export function PublishBar({ artistId, publishedAt, origin }: { artistId: string
             <div className="space-y-2 text-[13px] leading-relaxed">
               <p>URLを知っている人なら、誰でもログインせずに見られるようになります。</p>
               <p>
-                <b>出るもの：</b>名前・活動内容・キャッチコピーと見た目・何のために音楽をやっているか・核・なりたい姿・大切にしていること・キーワード、載せると決めた作品の一覧・プレイリスト
+                <b>出るもの：</b>名前・活動内容・キャッチコピーと見た目・何のために音楽をやっているか・核・なりたい姿・大切にしていること・キーワード、載せると決めた Chartmetric の情報（月間リスナー・再生数・作品・プレイリスト）
               </p>
               <p>
                 <b>出ないもの：</b>インタビューの要約、キャリアプラン、数字、企画、判断待ちなど、ほかの社内の情報
@@ -97,31 +100,34 @@ export function PublishBar({ artistId, publishedAt, origin }: { artistId: string
   );
 }
 
-/** Chartmetric から取り込んだ作品の一覧・プレイリストを、ポートフォリオに載せるかどうか */
-export function ShowPanel({ artistId, show, releases, playlists, asOf }: { artistId: string; show?: { releases?: boolean; playlists?: boolean }; releases: number; playlists: number; asOf?: string }) {
+/** Chartmetric から取り込んだものを、ポートフォリオに載せるかどうか（どれも初めはオフ） */
+export function ShowPanel({ artistId, show, counts, asOf }: { artistId: string; show?: PortfolioShow; counts: Record<ShowKey, number>; asOf?: string }) {
   const { run, pending } = useAction();
   // 押したらすぐ切り替える（保存に失敗したら戻す）
-  const [cur, setCur] = useState({ releases: !!show?.releases, playlists: !!show?.playlists });
-  async function toggle(key: "releases" | "playlists") {
+  const [cur, setCur] = useState<Record<ShowKey, boolean>>(() => Object.fromEntries(PORTFOLIO_SHOW_KEYS.map((k) => [k, !!show?.[k]])) as Record<ShowKey, boolean>);
+  async function toggle(key: ShowKey) {
     const prev = cur;
     const next = { ...cur, [key]: !cur[key] };
     setCur(next);
-    if ((await run(() => client.artists.setPortfolioShow({ artistId, ...next }), "載せる項目を保存しました")) === undefined) setCur(prev);
+    if ((await run(() => client.artists.setPortfolioShow({ artistId, show: next }), "載せる項目を保存しました")) === undefined) setCur(prev);
   }
-  const items = [
-    { key: "releases" as const, label: "作品の一覧", detail: releases ? `直近の作品 ${Math.min(releases, 12)}件（曲名・発売日・種類）` : "取り込んだ作品がありません", n: releases },
-    { key: "playlists" as const, label: "プレイリストへの選出", detail: playlists ? `${Math.min(playlists, 12)}件（プレイリスト名・サービス・載った曲）` : "載っているプレイリストがありません", n: playlists },
+  const n = counts;
+  const items: { key: ShowKey; label: string; detail: string }[] = [
+    { key: "listeners", label: "月間リスナー", detail: n.listeners ? "Spotify の月間リスナー（取り込んだ時点の値）" : "取り込んだ値がありません" },
+    { key: "streams", label: "よく聴かれている曲", detail: n.streams ? `累計再生数の多い曲 ${Math.min(n.streams, 5)}曲と再生数` : "取り込んだ曲がありません" },
+    { key: "releases", label: "作品の一覧", detail: n.releases ? `直近の作品 ${Math.min(n.releases, 12)}件（曲名・発売日・種類）` : "取り込んだ作品がありません" },
+    { key: "playlists", label: "プレイリストへの選出", detail: n.playlists ? `${Math.min(n.playlists, 12)}件（プレイリスト名・サービス・載った曲）` : "載っているプレイリストがありません" },
   ];
   return (
     <div className="mb-4 rounded-xl border bg-card px-4 py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <b className="text-[13px]">Chartmetric の情報を載せる</b>
-        <span className="text-[11.5px] text-slate-500">{asOf ? `${asOf} に取り込んだもの` : ""}・再生数やフォロワー数などの数字は載せません</span>
+        <span className="text-[11.5px] text-slate-500">{asOf ? `${asOf} に取り込んだもの。` : ""}自動では更新されません</span>
       </div>
-      <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+      <div className="mt-2 grid gap-x-6 gap-y-2 sm:grid-cols-2">
         {items.map((it) => (
-          <label key={it.key} className={`flex items-start gap-2 text-[13px] ${it.n ? "cursor-pointer" : "opacity-50"}`}>
-            <input type="checkbox" className="mt-[3px] size-4 accent-primary" checked={cur[it.key]} disabled={pending || (!it.n && !cur[it.key])} onChange={() => toggle(it.key)} />
+          <label key={it.key} className={`flex items-start gap-2 text-[13px] ${n[it.key] ? "cursor-pointer" : "opacity-50"}`}>
+            <input type="checkbox" className="mt-[3px] size-4 accent-primary" checked={cur[it.key]} disabled={pending || (!n[it.key] && !cur[it.key])} onChange={() => toggle(it.key)} />
             <span>
               <span className="font-semibold">{it.label}</span>
               <span className="block text-[11.5px] text-slate-500">{it.detail}</span>
@@ -129,6 +135,7 @@ export function ShowPanel({ artistId, show, releases, playlists, asOf }: { artis
           </label>
         ))}
       </div>
+      {(cur.listeners || cur.streams) && <p className="mt-2 text-[11.5px] text-amber-700">数字は Chartmetric のデータです。外部に公開してよいかは Chartmetric の規約上はっきりしないため、気になる場合は事前に確認してください。</p>}
     </div>
   );
 }

@@ -247,12 +247,12 @@ export const artistsRouter = {
     }),
   ),
 
-  /** Chartmetric から取り込んだ作品の一覧・プレイリストを、ポートフォリオ（公開ページを含む）に載せるかを決める */
-  setPortfolioShow: employeeProcedure.input(z.object({ artistId: z.string(), releases: z.boolean(), playlists: z.boolean() })).handler(({ input, context }) =>
+  /** Chartmetric から取り込んだ月間リスナー・主な曲の再生数・作品の一覧・プレイリストを、ポートフォリオ（公開ページを含む）に載せるかを決める */
+  setPortfolioShow: employeeProcedure.input(z.object({ artistId: z.string(), show: z.object({ listeners: z.boolean(), streams: z.boolean(), releases: z.boolean(), playlists: z.boolean() }) })).handler(({ input, context }) =>
     mutateArtist(context.supabase, input.artistId, (a) => {
       const pf = a.plan.portfolio;
       if (!pf) throw new ORPCError("BAD_REQUEST", { message: "先にポートフォリオの内容を入れてください" });
-      if (input.releases || input.playlists) pf.show = { releases: input.releases, playlists: input.playlists };
+      if (Object.values(input.show).some(Boolean)) pf.show = input.show;
       else delete pf.show;
       return { ok: true };
     }),
