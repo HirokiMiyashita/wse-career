@@ -142,7 +142,7 @@ export function PortfolioLanding({ content: c, design, page = false }: { content
   return (
     <div className={cn("relative overflow-hidden", page ? "min-h-svh" : "rounded-2xl")} style={{ backgroundColor: bg, color: ink }}>
       {/* ヒーロー */}
-      <section className={cn("relative", page && "flex min-h-[92svh] flex-col")}>
+      <section className="relative">
         {hero === "glow" && (
           <div
             aria-hidden
@@ -161,14 +161,14 @@ export function PortfolioLanding({ content: c, design, page = false }: { content
           <span>{c.name}</span>
           <span style={{ color: faint(60) }}>{c.role || "ARTIST PORTFOLIO"}</span>
         </div>
-        <div className={cn(wrap, "relative flex flex-1 flex-col", page ? "pb-10 pt-20 md:pb-14" : "pb-10 pt-14 md:pb-12 md:pt-20", center && "items-center text-center")}>
+        <div className={cn(wrap, "relative flex flex-col", page ? "pb-10 pt-16 md:pb-14 md:pt-28" : "pb-10 pt-14 md:pb-12 md:pt-20", center && "items-center text-center")}>
           {design?.tagline && (
-            <p className={cn("text-[clamp(18px,2.2vw,28px)] leading-snug", heading, page && "mt-auto")} style={{ color: accent }}>
+            <p className={cn("text-[clamp(18px,2.2vw,28px)] leading-snug", heading)} style={{ color: accent }}>
               {design.tagline}
             </p>
           )}
           <H
-            className={cn("break-words leading-[0.86] tracking-[-0.03em]", heading, design?.tagline ? "mt-4" : page && "mt-auto")}
+            className={cn("break-words leading-[0.86] tracking-[-0.03em]", heading, design?.tagline && "mt-4")}
             style={{ fontSize: `clamp(64px, ${Math.max(9, Math.min(24, 150 / Math.max(c.name.length, 1)))}vw, ${page ? 260 : 200}px)` }}
           >
             {c.name}
