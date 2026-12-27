@@ -1,3 +1,5 @@
+import { PLAYLIST_PLATFORMS } from "@/lib/domain/audience";
+import { RELEASE_LABEL, type Release } from "@/lib/domain/chartmetric";
 import { inkOn, readableOn } from "@/lib/domain/color";
 import type { Artist, PortfolioDesign } from "@/lib/domain/types";
 import { cn } from "@/lib/utils";
@@ -16,7 +18,20 @@ export interface PortfolioContent {
   persona: string;
   values: string[];
   keywords: string[];
+  /** Chartmetric から取り込んだ作品・プレイリストのうち、載せると決めたもの（再生数・フォロワー数などの数字は入れない） */
+  works?: { releases: Release[]; playlists: PublicPlaylist[]; asOf: string };
 }
+export interface PublicPlaylist {
+  platform: string;
+  name: string;
+  owner: string;
+  editorial: boolean;
+  tracks: string[];
+  addedAt: string;
+}
+
+const MAX_RELEASES = 12;
+const MAX_PLAYLISTS = 12;
 
 export const portfolioContent = (artist: Pick<Artist, "name" | "role" | "color" | "plan">): PortfolioContent => {
   const pf = artist.plan.portfolio;
@@ -29,8 +44,24 @@ export const portfolioContent = (artist: Pick<Artist, "name" | "role" | "color" 
     persona: pf?.persona ?? "",
     values: pf?.values ?? [],
     keywords: pf?.keywords ?? [],
+    works: worksOf(artist.plan),
   };
 };
+
+function worksOf(plan: Artist["plan"]): PortfolioContent["works"] {
+  const show = plan.portfolio?.show;
+  const cm = plan.chartmetric;
+  if (!show || !cm) return undefined;
+  const releases = show.releases ? (cm.releases ?? []).slice(0, MAX_RELEASES) : [];
+  const playlists = show.playlists
+    ? [...(cm.playlists ?? [])]
+        .sort((a, b) => Number(b.editorial) - Number(a.editorial) || b.addedAt.localeCompare(a.addedAt))
+        .slice(0, MAX_PLAYLISTS)
+        .map((p) => ({ platform: PLAYLIST_PLATFORMS[p.platform], name: p.name, owner: p.owner, editorial: p.editorial, tracks: p.tracks, addedAt: p.addedAt }))
+    : [];
+  if (!releases.length && !playlists.length) return undefined;
+  return { releases, playlists, asOf: cm.latest?.at ?? "" };
+}
 
 /**
  * 1枚もののページ。見た目（design）が決めてあればその色・書体・キャッチコピーで、なければアーティスト色の既定の見た目で出す。
@@ -135,6 +166,11 @@ export function PortfolioLanding({ content: c, design, page = false }: { content
             <Values values={c.values} color={onCard} font={design ? heading : "font-bold"} />
           </section>
         )}
+        {c.works && (
+          <section className="rounded-2xl border bg-card p-6 shadow-xs md:p-10">
+            <Works works={c.works} color={onCard} />
+          </section>
+        )}
       </div>
     );
   }
@@ -163,6 +199,11 @@ export function PortfolioLanding({ content: c, design, page = false }: { content
           <Values values={c.values} color={onCard} font={design ? heading : "font-bold"} />
         </section>
       )}
+      {c.works && (
+        <section className={cn(wrap, "border-t pb-16 pt-16 md:pb-24 md:pt-24")}>
+          <Works works={c.works} color={onCard} />
+        </section>
+      )}
       <footer className="border-t">
         <div className={cn(wrap, "flex flex-wrap items-center justify-between gap-2 py-8 text-[12px] text-slate-500")}>
           <b className="tracking-[0.12em] text-slate-700">{c.name}</b>
@@ -170,6 +211,54 @@ export function PortfolioLanding({ content: c, design, page = false }: { content
         </div>
       </footer>
     </div>
+  );
+}
+
+const dot = (d: string) => d.slice(0, 10).replaceAll("-", ".");
+
+function Works({ works, color }: { works: NonNullable<PortfolioContent["works"]>; color: string }) {
+  const both = works.releases.length > 0 && works.playlists.length > 0;
+  return (
+    <>
+      <div className={cn("grid gap-12", both && "md:grid-cols-2 md:gap-16")}>
+        {works.releases.length > 0 && (
+          <div>
+            <Eyebrow color={color} en="WORKS" label="作品" />
+            <ul className="mt-6">
+              {works.releases.map((r) => (
+                <li key={`${r.date}-${r.title}`} className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 border-t py-3.5">
+                  <span className="text-[12.5px] tabular-nums text-slate-500">{dot(r.date)}</span>
+                  <span className="min-w-0">
+                    <span className="break-words text-[15.5px] font-bold leading-snug">{r.title}</span>
+                    <span className="ml-2 whitespace-nowrap rounded-full border px-2 py-0.5 align-[2px] text-[10.5px] font-semibold text-slate-500">{RELEASE_LABEL[r.type]}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {works.playlists.length > 0 && (
+          <div>
+            <Eyebrow color={color} en="PLAYLISTS" label="プレイリストへの選出" />
+            <ul className="mt-6">
+              {works.playlists.map((p) => (
+                <li key={`${p.platform}-${p.name}`} className="border-t py-3.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                    <span className="min-w-0 break-words text-[15.5px] font-bold leading-snug">{p.name}</span>
+                    <span className="text-[12px] text-slate-500">
+                      {p.platform}
+                      {p.editorial ? " 公式" : p.owner ? `・${p.owner}` : ""}
+                    </span>
+                  </div>
+                  {p.tracks.length > 0 && <div className="mt-1 break-words text-[13px] text-slate-600">{p.tracks.slice(0, 3).join("、")}{p.tracks.length > 3 ? ` ほか${p.tracks.length - 3}曲` : ""}</div>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+      {works.asOf && <p className="mt-6 text-[11.5px] text-slate-400">{dot(works.asOf)} 時点の情報です</p>}
+    </>
   );
 }
 

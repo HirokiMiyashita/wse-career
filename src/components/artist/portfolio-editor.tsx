@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { InterviewImport, type InterviewResult } from "./interview-import";
 import { PortfolioLanding, portfolioContent } from "./portfolio-landing";
-import { PublishBar } from "./portfolio-publish";
+import { PublishBar, ShowPanel } from "./portfolio-publish";
 
 const ta = "w-full rounded-lg border bg-white px-3 py-2 text-sm leading-relaxed outline-none focus:border-primary";
 
@@ -73,6 +73,7 @@ export function PortfolioView({ artist, canPublish, origin }: { artist: Artist; 
       </div>
 
       {canPublish && pf && <PublishBar artistId={artist.id} publishedAt={pf.publishedAt} origin={origin} />}
+      {canPublish && pf && pl.chartmetric && <ShowPanel artistId={artist.id} show={pf.show} releases={pl.chartmetric.releases?.length ?? 0} playlists={pl.chartmetric.playlists?.length ?? 0} asOf={pl.chartmetric.latest?.at} />}
 
       {preview && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">

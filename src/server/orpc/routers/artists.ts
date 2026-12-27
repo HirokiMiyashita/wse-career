@@ -216,8 +216,9 @@ export const artistsRouter = {
           keywords: clean(input.portfolio.keywords),
           updatedAt: today(),
           ...(design && { design: tagline ? { ...design, tagline } : design }),
-          // 公開中かどうかも引き継ぐ（公開ページは保存した内容ですぐ変わる）
+          // 公開中かどうかと、載せる項目も引き継ぐ（公開ページは保存した内容ですぐ変わる）
           ...(a.plan.portfolio?.publishedAt && { publishedAt: a.plan.portfolio.publishedAt }),
+          ...(a.plan.portfolio?.show && { show: a.plan.portfolio.show }),
         };
         if (input.interview) a.plan.interview = { ...input.interview, recordedAt: today() };
         return { ok: true };
@@ -242,6 +243,17 @@ export const artistsRouter = {
       if (!pf) throw new ORPCError("BAD_REQUEST", { message: "先にポートフォリオの内容を入れてください" });
       if (input.published) pf.publishedAt = today();
       else delete pf.publishedAt;
+      return { ok: true };
+    }),
+  ),
+
+  /** Chartmetric から取り込んだ作品の一覧・プレイリストを、ポートフォリオ（公開ページを含む）に載せるかを決める */
+  setPortfolioShow: employeeProcedure.input(z.object({ artistId: z.string(), releases: z.boolean(), playlists: z.boolean() })).handler(({ input, context }) =>
+    mutateArtist(context.supabase, input.artistId, (a) => {
+      const pf = a.plan.portfolio;
+      if (!pf) throw new ORPCError("BAD_REQUEST", { message: "先にポートフォリオの内容を入れてください" });
+      if (input.releases || input.playlists) pf.show = { releases: input.releases, playlists: input.playlists };
+      else delete pf.show;
       return { ok: true };
     }),
   ),

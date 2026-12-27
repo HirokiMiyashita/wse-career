@@ -81,7 +81,7 @@ export function PublishBar({ artistId, publishedAt, origin }: { artistId: string
             <div className="space-y-2 text-[13px] leading-relaxed">
               <p>URLを知っている人なら、誰でもログインせずに見られるようになります。</p>
               <p>
-                <b>出るもの：</b>名前・活動内容・キャッチコピーと見た目・何のために音楽をやっているか・核・なりたい姿・大切にしていること・キーワード
+                <b>出るもの：</b>名前・活動内容・キャッチコピーと見た目・何のために音楽をやっているか・核・なりたい姿・大切にしていること・キーワード、載せると決めた作品の一覧・プレイリスト
               </p>
               <p>
                 <b>出ないもの：</b>インタビューの要約、キャリアプラン、数字、企画、判断待ちなど、ほかの社内の情報
@@ -94,5 +94,41 @@ export function PublishBar({ artistId, publishedAt, origin }: { artistId: string
         </Modal>
       )}
     </>
+  );
+}
+
+/** Chartmetric から取り込んだ作品の一覧・プレイリストを、ポートフォリオに載せるかどうか */
+export function ShowPanel({ artistId, show, releases, playlists, asOf }: { artistId: string; show?: { releases?: boolean; playlists?: boolean }; releases: number; playlists: number; asOf?: string }) {
+  const { run, pending } = useAction();
+  // 押したらすぐ切り替える（保存に失敗したら戻す）
+  const [cur, setCur] = useState({ releases: !!show?.releases, playlists: !!show?.playlists });
+  async function toggle(key: "releases" | "playlists") {
+    const prev = cur;
+    const next = { ...cur, [key]: !cur[key] };
+    setCur(next);
+    if ((await run(() => client.artists.setPortfolioShow({ artistId, ...next }), "載せる項目を保存しました")) === undefined) setCur(prev);
+  }
+  const items = [
+    { key: "releases" as const, label: "作品の一覧", detail: releases ? `直近の作品 ${Math.min(releases, 12)}件（曲名・発売日・種類）` : "取り込んだ作品がありません", n: releases },
+    { key: "playlists" as const, label: "プレイリストへの選出", detail: playlists ? `${Math.min(playlists, 12)}件（プレイリスト名・サービス・載った曲）` : "載っているプレイリストがありません", n: playlists },
+  ];
+  return (
+    <div className="mb-4 rounded-xl border bg-card px-4 py-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <b className="text-[13px]">Chartmetric の情報を載せる</b>
+        <span className="text-[11.5px] text-slate-500">{asOf ? `${asOf} に取り込んだもの` : ""}・再生数やフォロワー数などの数字は載せません</span>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+        {items.map((it) => (
+          <label key={it.key} className={`flex items-start gap-2 text-[13px] ${it.n ? "cursor-pointer" : "opacity-50"}`}>
+            <input type="checkbox" className="mt-[3px] size-4 accent-primary" checked={cur[it.key]} disabled={pending || (!it.n && !cur[it.key])} onChange={() => toggle(it.key)} />
+            <span>
+              <span className="font-semibold">{it.label}</span>
+              <span className="block text-[11.5px] text-slate-500">{it.detail}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
   );
 }
