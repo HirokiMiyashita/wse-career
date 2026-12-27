@@ -5,7 +5,8 @@ import { moneyUpdates } from "./money";
 import { renewalText } from "./plan-period";
 import { stepEndMonths, stepGoalStatus, stepGoalStatusText } from "./step-goals";
 import { PHASES } from "./constants";
-import type { Approval, Artist, Project } from "./types";
+import { songsAgenda } from "./songs";
+import type { Approval, Artist, Project, Song } from "./types";
 
 /** 振り返りを記録したあと、まだキャリアレビューで扱っていない企画 */
 export function unreviewedProjects(artist: Artist, projects: Project[]): Project[] {
@@ -20,8 +21,8 @@ export function unreviewedProjects(artist: Artist, projects: Project[]): Project
 }
 
 const PLAYLISTS_SHOWN = 5;
-/** キャリアレビューの議題を、振り返り・柱・企画・判断待ちから自動で作る */
-export function buildAgenda(artist: Artist, projects: Project[], approvals: Approval[], now: string): string[] {
+/** キャリアレビューの議題を、振り返り・柱・企画・曲の権利・判断待ちから自動で作る。songs はこのアーティストの曲 */
+export function buildAgenda(artist: Artist, projects: Project[], approvals: Approval[], now: string, songs: Song[] = []): string[] {
   const pl = artist.plan;
   const items: string[] = [];
   unreviewedProjects(artist, projects).forEach((p) => {
@@ -56,6 +57,8 @@ export function buildAgenda(artist: Artist, projects: Project[], approvals: Appr
     items.push(`企画「${p.title}」：${PHASES[p.phase]}・進捗${progress(p)}%${late ? `・遅れ${late}件` : ""}${behind}`);
   });
   if (!active.some((p) => p.step >= cur)) items.push(`いまのステップ（${pl.steps[cur]?.label}：${pl.steps[cur]?.text}）で進めている企画がないため、次の企画を決める`);
+  const rights = songsAgenda(songs, projects);
+  if (rights) items.push(rights);
   approvals.filter((a) => !(a.ws && a.artist) && a.artistId === artist.id).forEach((a) => items.push(`本人と決めること：${a.title}`));
   if (pl.ideas.length) items.push(`構想中の企画（${pl.ideas.map((i) => i.title).join("／")}）の扱い`);
   return items;

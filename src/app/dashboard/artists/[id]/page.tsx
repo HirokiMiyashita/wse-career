@@ -21,7 +21,7 @@ import { ScopeCard } from "@/components/artist/scope-card";
 
 export default async function ArtistPlanPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [artist, artists, projects, approvals, access, trends, h] = await Promise.all([getArtistOr404(id), api.artists.list(), api.projects.list(), api.approvals.list(), api.artists.access({ artistId: id }), api.artists.trends({ artistId: id }), headers()]);
+  const [artist, artists, projects, approvals, access, trends, h, songs] = await Promise.all([getArtistOr404(id), api.artists.list(), api.projects.list(), api.approvals.list(), api.artists.access({ artistId: id }), api.artists.trends({ artistId: id }), headers(), api.library.songs({ artistId: id })]);
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const origin = `${h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
   const me = await getCurrentMember();
@@ -80,7 +80,7 @@ export default async function ArtistPlanPage({ params }: { params: Promise<{ id:
             <Link href={`/dashboard/artists/${id}/next`}>次のプランを作る</Link>
           </Button>
         )}
-        <ReviewButton artist={artist} agenda={buildAgenda(artist, projects, approvals, now)} />
+        <ReviewButton artist={artist} agenda={buildAgenda(artist, projects, approvals, now, songs)} />
       </section>
       <ScopeCard artistId={id} scope={pl.scope} canEdit={me?.kind === "employee" && me.status !== "disabled"} />
     </>

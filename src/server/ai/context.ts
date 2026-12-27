@@ -6,13 +6,14 @@ import { countryShares, domesticAreas, playlistText, sharePct } from "@/lib/doma
 import { currentAudience, effectText, RELEASE_LABEL, topTracks, type Audience } from "@/lib/domain/chartmetric";
 import { monthlyTargets } from "@/lib/domain/growth";
 import { scopeNote } from "@/lib/domain/scope-check";
+import { songLine } from "@/lib/domain/songs";
 import { stepGoalLines } from "@/lib/domain/step-goals";
 import { METRICS, monthly, type MetricSeries } from "@/lib/domain/metrics";
 import { renewalText, verdictText } from "@/lib/domain/plan-period";
 import { successors } from "@/lib/domain/schedule";
-import { isListenersKpi, type Approval, type Artist, type Deal, type Knowledge, type Project } from "@/lib/domain/types";
+import { isListenersKpi, type Approval, type Artist, type Deal, type Knowledge, type Project, type Song } from "@/lib/domain/types";
 import { listMetrics, loadTrends, type Trends } from "@/server/metrics";
-import { getBenchmarks, listApprovals, listArtists, listDeals, listKnowledge, listProjects } from "@/server/repo";
+import { getBenchmarks, listApprovals, listArtists, listDeals, listKnowledge, listProjects, listSongs } from "@/server/repo";
 
 /**
  * AI に渡す社内データの文章。全体の要約に、いま見ているアーティスト・企画の詳細を足す。
@@ -38,7 +39,7 @@ function projectSummary(p: Project, artists: Artist[], now: string) {
   return `- 「${p.title}」（id: ${p.id}）${artists.find((a) => a.id === p.artistId)?.name ?? ""}・${PHASES[p.phase]}・${p.types.join("＋")}・${p.tasks.length ? `進み具合${progress(p)}%、遅れ${late}件` : "計画はまだない"}${next ? `、次の予定 ${next.date} ${next.label}` : ""}`;
 }
 
-function artistDetail(a: Artist, series: MetricSeries[], deals: Deal[], trends: Trends, now: string) {
+function artistDetail(a: Artist, series: MetricSeries[], deals: Deal[], trends: Trends, now: string, songs: Song[], projects: Project[]) {
   const pl = a.plan;
   const listeners = pl.pillars.flatMap((p) => p.kpis).find(isListenersKpi);
   const months = Math.max(1, Math.round(diffDays(now, `${parseInt(pl.horizon)}-12-31`) / 30.4));
@@ -101,6 +102,7 @@ function artistDetail(a: Artist, series: MetricSeries[], deals: Deal[], trends: 
           })
         : [],
     ),
+    section("曲（収録候補。段階と、権利の確認状況）", songs.slice(0, 30).map((s) => songLine(s, projects))),
     section("案件", deals.slice(0, 15).map((d) => `- ${d.date}「${d.title}」${DEAL_STAGES[d.stage] ?? ""}・${d.fee}・次：${d.next}${d.sensitive ? "（本人と協議が必要）" : ""}`)),
   ]);
 }
@@ -161,8 +163,8 @@ export async function loadAiData(sb: SupabaseClient, by: { artistId?: string; pr
   const artistsIn = pick(artist, artists, (a) => a.name);
   const details = await Promise.all(
     artistsIn.map(async (a) => {
-      const [series, deals, trends] = await Promise.all([listMetrics(sb, a.id), listDeals(sb, a.id), loadTrends(sb, a.id, a.plan.chartmetric?.releases)]);
-      return { id: a.id, text: artistDetail(a, series, deals, trends, now), audience: currentAudience(a.plan, trends.listeners.month, trends.listeners.last) };
+      const [series, deals, trends, songs] = await Promise.all([listMetrics(sb, a.id), listDeals(sb, a.id), loadTrends(sb, a.id, a.plan.chartmetric?.releases), listSongs(sb, { artistId: a.id })]);
+      return { id: a.id, text: artistDetail(a, series, deals, trends, now, songs, projects), audience: currentAudience(a.plan, trends.listeners.month, trends.listeners.last) };
     }),
   );
   const pending = approvals.filter((a) => !(a.ws && a.artist)).sort((a, b) => a.due.localeCompare(b.due));
