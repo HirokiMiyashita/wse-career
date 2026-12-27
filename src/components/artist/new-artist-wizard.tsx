@@ -931,7 +931,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
               })}
             </div>
             <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
-              <Button variant="outline" onClick={aiSteps} disabled={drafting !== null || f.steps.every((s) => s.text.trim())}>
+              <Button onClick={aiSteps} disabled={drafting !== null || f.steps.every((s) => s.text.trim())}>
                 {drafting === "steps" ? "AIが考えています…" : "AIにステップの下書きを出してもらう"}
               </Button>
               <span className="text-xs text-muted-foreground">目指す姿・柱の目標・時期ごとの目標・インタビューから作ります（空欄の時期だけ、やることと重点の柱を入れます）</span>
