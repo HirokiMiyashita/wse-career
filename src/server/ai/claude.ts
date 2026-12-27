@@ -336,13 +336,74 @@ const visionsSchema = z.object({ ideas: z.array(z.string()).describe("目指す�
 export async function draftVisions(input: AboutArtist): Promise<string[]> {
   const r = await ask(
     visionsSchema,
-    [...DRAFT_RULES, "目指す姿は、売上や数値ではなく、その時点で本人がどんなアーティストになっているかです。3つの案は、重きを置くところを変えてください。期間の長さに見合う姿にし、短い期間に遠い夢を詰め込まないでください。"].join("\n"),
+    [...DRAFT_RULES, "目指す姿は、売上や数値ではなく、その時点で本人がどんなアーティストになっているかです。「何のために音楽をやっているか」（目的）が渡されていれば、それをプランの北極星とし、その目的に向かう道のうち、この期限でどこまで来ているべきかを逆算して書いてください。3つの案は、目的への近づき方を変えてください。期間の長さに見合う姿にし、短い期間に遠い夢を詰め込まないでください。"].join("\n"),
     [{ type: "text", text: `${aboutText(input)}\n\n今日から${input.horizon}までのプランです。${input.horizon}に目指す姿の案を3つ出してください。` }],
     "medium",
   );
   const ideas = r.ideas.map((x) => x.trim()).filter(Boolean).slice(0, 3);
   if (!ideas.length) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "AIが案を出せませんでした。もう一度試してください" });
   return ideas;
+}
+
+const ladderSchema = z.object({
+  purpose: z
+    .string()
+    .describe("このプランの北極星にした「何のために音楽をやっているか」。渡されていればそのまま写す。渡されていなければ、本人の言葉から推測した1〜2文"),
+  purposeInferred: z.boolean().describe("purpose を渡された材料から推測して作ったなら true。渡されたものをそのまま使ったなら false"),
+  horizons: z
+    .array(
+      z.object({
+        horizon: z.string().describe("どの期限の案か（渡した期限の書き方のまま）"),
+        ideas: z
+          .array(
+            z.object({
+              text: z.string().describe("その期限に目指す姿。1文（80字まで）"),
+              why: z.string().describe("目的とのつながり。この姿が目的に向かう道のどこにあたり、なぜこの時点でここまで来ている必要があるか。1文（70字まで）"),
+            }),
+          )
+          .describe("ちょうど3つ。案1・案2・案3の順"),
+      }),
+    )
+    .describe("長い期限から短い期限の順に、期限ごとに1つ（逆算した順）"),
+});
+
+export interface VisionIdea {
+  text: string;
+  /** 目的とのつながり */
+  why: string;
+}
+
+/**
+ * 複数の期間（1年・2年・3年・5年など）の目指す姿の案を、1回でまとめて作る。
+ * 「何のために音楽をやっているか」を北極星にし、いちばん長い期限の姿を先に決めてから、短い期限へ逆算させる。
+ * 目的が渡されていなければ、本人の言葉から推測させ、推測したことを返す。
+ * ideas は、渡した horizons と同じ順（短い順でも長い順でも、渡した順）。
+ */
+export async function draftVisionLadder(input: Omit<AboutArtist, "horizon"> & { horizons: string[] }): Promise<{ purpose: string; purposeInferred: boolean; ideas: VisionIdea[][] }> {
+  // 長い期限から考えさせるため、渡した順とは逆（長い順）で頼む。呼ぶ側は短い順に並べて渡す
+  const asked = [...input.horizons].reverse();
+  const r = await ask(
+    ladderSchema,
+    [
+      ...DRAFT_RULES,
+      "目指す姿は、売上や数値ではなく、その時点で本人がどんなアーティストになっているかです。",
+      "プランは「何のために音楽をやっているか」（目的）から逆算して作ります。目的は、売れる・食べていくことではなく、この音楽を通して何がしたいかで、プランの北極星です。",
+      "目的が渡されていないときは、インタビュー・本人が大事にしたいこと・不安から、本人の言葉を活かして目的を推測し、purposeInferred を true にしてください。",
+      "考える順番：まず、いちばん長い期限に、その目的に向かってどこまで来ている姿かを決めます。次に、その姿にたどり着くには一つ手前の期限でどこまで来ていないといけないかを考え、短い期限へ順に逆算します。",
+      "案は3つ出し、同じ番号の案（案1どうし、案2どうし…）は一本の逆算の道にしてください。3つの道は、目的への近づき方（作品で・ライブで・仲間や地元とで、など）を変えてください。",
+      "どの案にも、目的とのつながり（why）を書きます。「目的に向かう道のどこにあたるか」「なぜこの時点でここまで来ている必要があるか」が分かるようにし、目的の言葉をただ繰り返さないでください。",
+      "期間の長さに見合う姿にし、短い期限に遠い夢を詰め込まないでください。いちばん短い期限の姿は、現在地から実際に届く範囲にしてください。",
+    ].join("\n"),
+    [{ type: "text", text: `${aboutText({ ...input, horizon: "" })}\n\n次の期限それぞれに目指す姿の案を3つずつ、長い期限から逆算して出してください：${asked.join("、")}` }],
+    "medium",
+  );
+  const ideas = input.horizons.map((h, i) => {
+    const hit = r.horizons.find((x) => x.horizon.trim() === h) ?? r.horizons[asked.length - 1 - i];
+    return (hit?.ideas ?? []).map((x) => ({ text: x.text.trim(), why: x.why.trim() })).filter((x) => x.text).slice(0, 3);
+  });
+  if (ideas.every((x) => !x.length)) throw new ORPCError("INTERNAL_SERVER_ERROR", { message: "AIが案を出せませんでした。もう一度試してください" });
+  const given = input.purpose.trim();
+  return { purpose: given || r.purpose.trim(), purposeInferred: !given && !!r.purpose.trim(), ideas };
 }
 
 const stepsSchema = z.object({

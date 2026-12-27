@@ -10,7 +10,7 @@ import { cleanGoals } from "@/lib/domain/step-goals";
 import { horizonOf, MAX_YEARS, NEXT_PLAN_REF, PLAN_REF, remapStep, yearOf } from "@/lib/domain/plan-period";
 import { isListenersKpi, type Artist, type PillarKey, type Project } from "@/lib/domain/types";
 import { getArtist, insertApproval, insertArtist, insertProject, listArtists, listProjects, mutateArtist, mutateProject, newId, withdrawPlanApprovals } from "@/server/repo";
-import { adviseGrowth, designPortfolio, draftSteps, draftVisions, INFERABLE_LABEL, readInterview, type InterviewDraft } from "@/server/ai/claude";
+import { adviseGrowth, designPortfolio, draftSteps, draftVisionLadder, draftVisions, INFERABLE_LABEL, readInterview, type InterviewDraft } from "@/server/ai/claude";
 import { fetchCurrentNumbers, fetchPeers, searchChartmetricArtists } from "@/server/chartmetric";
 import { clearMetrics, listMetrics, loadTrends, syncMetrics } from "@/server/metrics";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -89,6 +89,11 @@ export const artistsRouter = {
 
   /** 目指す姿の案を AI が3つ出す（保存はしない） */
   draftVisions: employeeProcedure.input(aboutArtist).handler(({ input }) => draftVisions(input)),
+
+  /** 1・2・3・5年など複数の期間の目指す姿の案を、つながるように一度に出す（保存はしない）。horizons と同じ順の案を返す */
+  draftVisionLadder: employeeProcedure
+    .input(aboutArtist.omit({ horizon: true }).extend({ horizons: z.array(z.string().min(1)).min(1).max(5) }))
+    .handler(({ input }) => draftVisionLadder(input)),
 
   /** 時期ごとのステップの下書きを AI が作る（保存はしない） */
   draftSteps: employeeProcedure

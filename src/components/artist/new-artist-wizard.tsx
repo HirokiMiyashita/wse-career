@@ -19,6 +19,8 @@ import { MonthlyTargets } from "./monthly-targets";
 import { goalKey, goalsFromInputs, proposeStepGoals } from "@/lib/domain/step-goals";
 import { InferredNote, InterviewImport, type InterviewResult } from "./interview-import";
 
+/** プランの期間（年） */
+const YEARS = [1, 2, 3, 5];
 const STEPS = ["基本情報", "現在地", "目指す姿", "柱と指標", "ステップ", "最初の企画と確定"];
 
 /** 各ステップの冒頭に出す説明。「何を決めるか」と「決めたものがどこで使われるか」 */
@@ -100,6 +102,12 @@ interface Form {
   memo: { want: string; worry: string };
   /** 何のために音楽をやっているか */
   purpose: string;
+  /** purpose を AI が推測して入れたまま（人が直したら false） */
+  purposeInferred: boolean;
+  /** 目指す姿の案ごとの「目的とのつながり」（案の文 → 理由） */
+  ideaWhy: Record<string, string>;
+  /** 目指す姿の画面に入って、1・2・3・5年の案を AI に逆算で作らせたか */
+  laddered: boolean;
   interview: { summary: string; source: string; inferred?: InterviewInference[] } | null;
   portfolio: { core: string; persona: string; values: string[]; keywords: string[] } | null;
   years: number;
@@ -125,6 +133,9 @@ const initial = (scopeItems: ScopeItem[]): Form => ({
   listenersPath: null,
   memo: { want: "", worry: "" },
   purpose: "",
+  purposeInferred: false,
+  ideaWhy: {},
+  laddered: false,
   interview: null,
   portfolio: null,
   years: 3,
@@ -237,6 +248,8 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
   const [saving, setSaving] = useState(false);
   const [reading, setReading] = useState(false);
   const [drafting, setDrafting] = useState<"vision" | "steps" | null>(null);
+  /** 目指す姿の画面に入ったときに、4つの期間の案をまとめて作っているところ */
+  const [ladder, setLadder] = useState(false);
   const set = (patch: Partial<Form>) => setF((x) => ({ ...x, ...patch }));
   const horizonYear = Number(today().slice(0, 4)) + f.years;
   const canDraft = [f.purpose, f.interview?.summary ?? "", f.memo.want, f.memo.worry].some((x) => x.trim());
@@ -271,6 +284,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
     });
     setStep(target);
     window.scrollTo({ top: 0 });
+    if (target === 2) void ladderVisions(false);
   }
 
   function sample() {
@@ -357,11 +371,11 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
   }
 
   /** AI に下書きを頼むときに渡す、本人についての情報 */
-  const about = () => ({
+  const about = () => ({ ...aboutBase(), horizon: `${horizonYear}年末` });
+  const aboutBase = () => ({
     artistName: f.name,
     role: f.role,
     base: f.base,
-    horizon: `${horizonYear}年末`,
     purpose: f.purpose,
     interview: f.interview?.summary ?? "",
     ...f.memo,
@@ -379,13 +393,53 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
     }
   }
 
-  const aiVision = () =>
-    draft("vision", async () => {
-      const years = f.years;
-      const visionIdeas = await client.artists.draftVisions(about());
-      // 待っている間に期間を切り替えたら、頼んだときの期間の案として入れる
-      setF((x) => (x.years === years ? { ...x, visionIdeas } : { ...x, byYears: { ...x.byYears, [years]: { ...(x.byYears[years] ?? { vision: "", steps: null }), visionIdeas } } }));
+  /**
+   * 1・2・3・5年の目指す姿の案を、「何のために音楽をやっているか」から逆算して AI にまとめて作らせる。
+   * 目指す姿の画面に初めて入ったときに自動で、以降は「案を出し直す」で呼ぶ。
+   * 目指す姿は、空か、前の案のまま直していない期間だけ新しい案1に入れ替える（人が書いたものは残す）。
+   * 目的が空なら、AI が推測した目的を入れる（推測だと表示する）。
+   */
+  async function ladderVisions(force: boolean) {
+    // 前に入っている案（インタビューから読んだ案など）は、目指す姿が空なら案1を入れておく（AI が失敗したときの代わり）
+    setF((x) => {
+      let next = x.visionIdeas?.length && !x.vision.trim() ? { ...x, vision: x.visionIdeas[0] } : x;
+      for (const y of YEARS) {
+        const cur = next.byYears[y];
+        if (y !== next.years && cur?.visionIdeas?.length && !cur.vision.trim()) next = { ...next, byYears: { ...next.byYears, [y]: { ...cur, vision: cur.visionIdeas[0] } } };
+      }
+      return next;
     });
+    if (!canDraft || ladder || drafting || (f.laddered && !force)) return;
+    const base = Number(today().slice(0, 4));
+    setLadder(true);
+    try {
+      const r = await client.artists.draftVisionLadder({ ...aboutBase(), horizons: YEARS.map((y) => `${base + y}年末（${y}年後）`) });
+      setF((x) => {
+        let next: Form = { ...x, laddered: true, ideaWhy: { ...x.ideaWhy } };
+        if (!x.purpose.trim() && r.purposeInferred) next = { ...next, purpose: r.purpose, purposeInferred: true };
+        YEARS.forEach((y, i) => {
+          const got = r.ideas[i];
+          if (!got?.length) return;
+          got.forEach((g) => (next.ideaWhy[g.text] = g.why));
+          const texts = got.map((g) => g.text);
+          const cur = next.years === y ? { vision: next.vision, visionIdeas: next.visionIdeas, steps: next.steps } : (next.byYears[y] ?? { vision: "", visionIdeas: null, steps: null });
+          const untouched = !cur.vision.trim() || !!cur.visionIdeas?.includes(cur.vision);
+          const upd = { ...cur, visionIdeas: texts, vision: untouched ? texts[0] : cur.vision };
+          next = next.years === y ? { ...next, ...upd } : { ...next, byYears: { ...next.byYears, [y]: upd } };
+        });
+        return next;
+      });
+      toast(
+        !f.purpose.trim() && r.purposeInferred
+          ? "目的をインタビューなどから推測し、そこから逆算した1・2・3・5年の目指す姿の案を入れました。本人と確かめてください"
+          : "目的から逆算した、1・2・3・5年それぞれの目指す姿の案を入れました。本人と確かめて、選び直すか書き換えてください",
+      );
+    } catch (e) {
+      toast(`エラー：${e instanceof Error ? e.message : "目指す姿の案を作れませんでした"}（「案を出し直す」から作り直せます）`);
+    } finally {
+      setLadder(false);
+    }
+  }
 
   /** 月間リスナー以外の目標の案を、空欄（と自動で入れたまま直していない欄）に入れる */
   function fillTargets(src: PillarDraft[], years: number): { pillars: PillarDraft[]; listenersTarget: number } {
@@ -710,7 +764,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
             <div className={cn(card, "space-y-4")}>
               <Field label="プランの期間">
                 <div className="flex flex-wrap gap-1.5">
-                  {[1, 2, 3, 5].map((y) => (
+                  {YEARS.map((y) => (
                     <Chip key={y} on={f.years === y} onClick={() => pickYears(y)}>
                       {y}年（{Number(today().slice(0, 4)) + y}年末まで）
                     </Chip>
@@ -723,23 +777,32 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                   rows={2}
                   value={f.purpose}
                   placeholder="例：自分の音楽で、地元の後輩に「ここからでも行ける」と見せたい"
-                  onChange={(e) => set({ purpose: e.target.value })}
+                  onChange={(e) => set({ purpose: e.target.value, purposeInferred: false })}
                 />
+                {f.purposeInferred && <div className="mt-1 text-xs text-amber-700">AIがインタビュー・ヒアリングメモから推測した目的です。本人の言葉で確かめてください。</div>}
               </Field>
               <Field label={`${horizonYear}年末に目指す姿`} hint={f.vision ? undefined : "必須"}>
                 <textarea
                   className={cn(ta(error?.field === "vision"), "text-base font-semibold")}
                   rows={3}
                   value={f.vision}
-                  placeholder="例：川崎発のラッパーとして、自分のトラックで勝負するスタイルが認められ、地元でワンマンが成立している"
+                  placeholder={ladder && !f.vision ? "AIが1・2・3・5年それぞれの案を考えています…" : "例：川崎発のラッパーとして、自分のトラックで勝負するスタイルが認められ、地元でワンマンが成立している"}
                   onChange={(e) => set({ vision: e.target.value })}
                 />
+                {f.visionIdeas?.includes(f.vision) && (
+                  <div className="mt-1 text-xs text-indigo-700">
+                    AIの案{f.visionIdeas.indexOf(f.vision) + 1}を入れています。本人と確かめて、下の案から選び直すか書き換えてください。
+                    {f.ideaWhy[f.vision] && <span className="mt-0.5 block text-slate-600">目的とのつながり：{f.ideaWhy[f.vision]}</span>}
+                  </div>
+                )}
               </Field>
               <div className="flex flex-wrap items-center gap-2.5">
-                <Button variant="outline" onClick={aiVision} disabled={drafting !== null || !canDraft}>
-                  {drafting === "vision" ? "AIが考えています…" : `AIに${horizonYear}年末の案を出してもらう`}
+                <Button variant="outline" onClick={() => void ladderVisions(true)} disabled={drafting !== null || ladder || !canDraft}>
+                  {ladder ? "AIが考えています…" : f.laddered ? "1・2・3・5年の案を出し直す" : "AIに1・2・3・5年の案を出してもらう"}
                 </Button>
-                <span className="text-xs text-muted-foreground">{canDraft ? "インタビュー・ヒアリングメモ・いまの数値をもとに作ります" : "インタビューかヒアリングメモを入れると使えます"}</span>
+                <span className="text-xs text-muted-foreground">
+                  {canDraft ? "「何のために音楽をやっているか」から、5年後→3年後→2年後→1年後と逆算して作ります。目的を書き換えたら出し直してください" : "インタビューかヒアリングメモを入れると使えます"}
+                </span>
               </div>
               {f.visionIdeas && (
                 <div>
@@ -748,6 +811,7 @@ export function NewArtistWizard({ bm = DEFAULT_BENCHMARKS, scopeItems = defaultS
                       <span className="text-xs text-muted-foreground">案{i + 1}</span>
                       <br />
                       <b className="text-sm">{v}</b>
+                      {f.ideaWhy[v] && <span className="mt-1 block text-xs text-slate-500">目的とのつながり：{f.ideaWhy[v]}</span>}
                     </button>
                   ))}
                   <div className="text-xs text-muted-foreground">案を選んだあと、自由に書き換えられます。</div>
