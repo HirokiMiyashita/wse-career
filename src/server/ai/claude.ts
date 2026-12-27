@@ -113,7 +113,7 @@ export async function readBreakdown(file: File, ctx: { category: string; item: s
 /* ---------- アーティストのインタビュー ---------- */
 
 /** インタビューに直接の答えがなくても、AI が推測して埋めてよい項目 */
-const INFERABLE = ["purpose", "core", "persona", "values", "keywords", "want", "worry", "visionIdeas"] as const;
+const INFERABLE = ["purpose", "core", "persona", "values", "keywords", "want", "worry", "visionIdeas", "role", "base"] as const;
 /** インタビューの中で本人が挙げた数字として読み取る項目。income・expense は、収支が語られていないときに収支を出すために読む */
 export const STATED_NUMBERS = ["listeners", "live", "works", "releases", "money", "income", "expense"] as const;
 const interviewSchema = z.object({
@@ -129,8 +129,12 @@ const interviewSchema = z.object({
   worry: z.string().describe("不安・課題に感じていること（ヒアリングメモ用。1〜3文）。語られていなければ、ほかの回答から推測する"),
   visionIdeas: z.array(z.string()).describe("目指す姿の案を3つ。売上ではなく、本人がどんなアーティストになっているかを1文で"),
   name: z.string().describe("インタビューを受けたアーティスト本人の活動名。書かれている表記のまま。ファイル名からも判断してよい。分からなければ空文字"),
-  role: z.string().describe("活動内容（例：ラッパー／トラックメイカー）。分からなければ空文字"),
-  base: z.string().describe("活動の拠点の地名。分からなければ空文字"),
+  role: z
+    .string()
+    .describe("活動内容（例：ラッパー／トラックメイカー）。直接語られていなくても、ジャンル・曲作りの話・憧れのアーティストなどから読み取れれば入れる。手がかりがまったくなければ空文字"),
+  base: z
+    .string()
+    .describe("活動の拠点の地名（例：川崎）。直接語られていなくても、地元・出身・「〇〇といえば」などの話から読み取れれば入れる。手がかりがまったくなければ空文字"),
   numbers: z
     .array(
       z.object({
@@ -164,6 +168,8 @@ export const INFERABLE_LABEL: Record<(typeof INFERABLE)[number], string> = {
   want: "本人が大事にしたいこと",
   worry: "不安・課題に感じていること",
   visionIdeas: "目指す姿の案",
+  role: "活動内容",
+  base: "拠点",
 };
 
 export async function readInterview(input: { file?: File; text?: string; artistName?: string; horizon?: string }): Promise<InterviewDraft> {
@@ -183,7 +189,7 @@ export async function readInterview(input: { file?: File; text?: string; artistN
       "書くのは下書きで、マネージャーと本人が確認して直します。本人の言葉や言い回しをできるだけ活かしてください。",
       "インタビューに直接の答えがない項目は、空にせず、ほかの回答・エピソード・言葉の選び方から推測して埋めてください。推測するときも、本人が言いそうな言葉で、インタビューの中に手がかりがある内容にします。",
       "推測で埋めた項目は、必ず inferred に入れ、何から推測したかを書いてください。マネージャーが本人に確かめるために使います。",
-      "推測してよいのは、考え・姿勢・人物像・不安などの内面です。実績・出来事・日付・人名・会場名・数字などの事実は、インタビューにないものを作らないでください。summary は語られたことだけを要約し、推測を混ぜません。活動名・活動内容・拠点も推測しません。",
+      "推測してよいのは、考え・姿勢・人物像・不安などの内面です。実績・出来事・日付・人名・会場名・数字などの事実は、インタビューにないものを作らないでください。summary は語られたことだけを要約し、推測を混ぜません。活動名は推測しません。活動内容と拠点は、直接語られていなくてもインタビューの中の手がかり（ジャンル・地元の話など）から読み取って入れ、直接の言葉でなければ inferred に入れてください。",
       "numbers には、本人がインタビューの中で数字で答えている「いまの実績」だけを入れます（月間リスナー・ライブの最大動員・EPとアルバムの数・直近1年の曲数・直近1年の収支や収入や支出）。語られていない数字は入れず、推測もしません。これから目指す数字（目標）は numbers に入れません。",
       "数値の目標は作りません。",
     ].join("\n"),

@@ -40,7 +40,7 @@ function statedNumbers(raw: InterviewDraft["numbers"]): { field: StatedField; va
 
 const pillarKey = z.enum(["work", "live", "fan", "base"]);
 const scopeLevel = z.enum(["提供", "個別協議", "担当外"]);
-const interviewSchema = z.object({ summary: z.string(), source: z.string(), inferred: z.array(z.object({ label: z.string().max(40), basis: z.string().max(400), confirmedAt: z.string().optional() })).max(8).optional() });
+const interviewSchema = z.object({ summary: z.string(), source: z.string(), inferred: z.array(z.object({ label: z.string().max(40), basis: z.string().max(400), confirmedAt: z.string().optional() })).max(10).optional() });
 const portfolioSchema = z.object({ core: z.string(), persona: z.string(), values: z.array(z.string()), keywords: z.array(z.string()) });
 const hex = z.string().refine(isHex, "色は #RRGGBB で指定してください");
 const designSchema = z.object({
